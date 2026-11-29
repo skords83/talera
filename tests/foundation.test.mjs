@@ -39,8 +39,8 @@ after(async () => {
 
 test('Migrationen sind wiederholbar und die Datenbank ist erreichbar', async () => {
   await migrate(pool);
-  const { rows } = await pool.query('SELECT name FROM schema_migrations');
-  assert.deepEqual(rows, [{ name: '001-foundation.sql' }]);
+  const { rows } = await pool.query('SELECT name FROM schema_migrations ORDER BY name');
+  assert.deepEqual(rows, [{ name: '001-foundation.sql' }, { name: '002-library.sql' }]);
   const health = await app.inject('/api/v1/health');
   assert.equal(health.statusCode, 200);
 });

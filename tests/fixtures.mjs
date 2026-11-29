@@ -7,3 +7,7 @@ export function testDatabaseUrl() {
   }
   return connectionString;
 }
+
+export const fixturePng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWNY2pmwtDOBAUIBACyqBjko3e9/AAAAAElFTkSuQmCC', 'base64',
+);

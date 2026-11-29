@@ -36,3 +36,12 @@ UUIDs, UTC timestamps, library_id auf allen fachlichen Tabellen. Mandantenüberg
 - Dynamische Sammlungen speichern versioniertes Filterformat, keine materialisierte Mitgliedschaft. Manuelle Sammlungen erlauben Reihenfolge.
 - Veröffentlichung eines Entwurfs atomar, Anhänge bleiben erhalten; Wiederholung mit Idempotenzschlüssel erzeugt keine Duplikate.
 - Dauer aus bevorzugter Fassung: persönliche Dauer sonst Wortanzahl / konfigurierbare Rate. Unbekannt bleibt null. Keine erfundene persönliche Dauer.
+
+
+## Implementierung in Phase 2
+
+`002-library.sql` ergänzt das Fundament additiv um `stories`, `versions`, `sources`, `version_sources`, `attachments` und `library_reading_preferences`. Alternativtitel und Kulturkreise liegen vorerst in Textarrays. Herkunft ist Freitext auf Märchen- und Fassungsebene. Die spätere hierarchische Organisation kann diese Angaben als Ausgangsdaten übernehmen.
+
+Ein zunächst aufgeschobener Fremdschlüssel verbindet das Märchen mit seiner bevorzugten Fassung über Bibliothek, Märchen und Fassung. Dadurch kann die erste Fassung gemeinsam mit dem Märchen angelegt werden. Die letzte Fassung lässt sich nur gemeinsam mit ihrem Märchen löschen. Zitate können eine explizit unbekannte Quelle verwenden. Ohne Zitat gilt die Quelle als unbekannt. Zitate speichern Seitenangaben und optionale Details.
+
+Ein Anhang gehört genau einer Fassung oder als Cover genau einem Buch. Original, sichere Vorschau und SHA-256 leben im selben Datensatz. Fremdschlüssel entfernen Anhänge gemeinsam mit ihrem Eigentümer. Verknüpfte Quellen bleiben bei Löschversuchen erhalten. Fassungen speichern die bearbeitbare Textsyntax, abgeleiteten Klartext und Wortzahl. Die Dauer bleibt bei fehlendem Text unbekannt.

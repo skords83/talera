@@ -6,6 +6,8 @@ import Fastify, { LogController } from 'fastify';
 import type { Pool } from 'pg';
 import { credentials } from '@talera/domain';
 import { endSession, hashPassword, sessionActor, sessionCookie, sessionToken, startSession } from './auth.js';
+import { LibraryError } from './library.js';
+import { libraryRoutes } from './library-routes.js';
 import { readLibrary } from './database.js';
 
 export async function createApp(pool: Pool, publicOrigin: string, logger = false) {
@@ -19,6 +21,7 @@ export async function createApp(pool: Pool, publicOrigin: string, logger = false
   const fallback = await hashPassword(randomBytes(32).toString('hex'));
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof LibraryError) return reply.code(error.statusCode).send({ code: error.code });
     const candidate = error instanceof Error && 'statusCode' in error ? error.statusCode : undefined;
     const status = typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500;
     if (status === 500) request.log.error({ requestId: request.id }, 'Interner Fehler');
@@ -67,6 +70,8 @@ export async function createApp(pool: Pool, publicOrigin: string, logger = false
     const library = await readLibrary(pool, actor);
     return library ?? reply.code(403).send({ code: 'NO_LIBRARY' });
   });
+
+  await app.register(instance => libraryRoutes(instance, pool, secure), { prefix: '/api/v1' });
 
   await app.register(staticFiles, {
     root: fileURLToPath(new URL('../../web/public-build/', import.meta.url)),

@@ -7,3 +7,5 @@ export const librarySchema = z.strictObject({ id: z.uuid(), name: z.string() });
 
 export type Library = z.infer<typeof librarySchema>;
 export type Actor = Readonly<{ userId: string }>;
+
+export * from './library.js';

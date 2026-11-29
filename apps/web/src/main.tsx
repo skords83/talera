@@ -6,7 +6,10 @@ import type { Library } from '@talera/domain';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/lora/latin-500.css';
+import '@fontsource/lora/latin-400.css';
+import '@fontsource/lora/latin-400-italic.css';
 import './style.css';
+import { LibraryView } from './library-view.js';
 import { strings as t } from './strings.js';
 
 type View = { mode: 'loading' | 'login' | 'unavailable' } | { mode: 'library'; library: Library };
@@ -74,6 +77,11 @@ function App() {
     }
   }
 
+  if (view.mode === 'library') return <>
+    <LibraryView library={view.library} busy={busy} logout={() => void signOut()} />
+    {error && <p role="alert">{error}</p>}
+  </>;
+
   return (
     <div className="shell">
       <header className="wordmark">{t.brand}</header>
@@ -90,11 +98,6 @@ function App() {
             <label>{t.password}<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
             <button disabled={busy}>{t.title}</button>
           </form>
-        </>}
-        {view.mode === 'library' && <>
-          <h1>{view.library.name}</h1>
-          <p>{t.ready}</p>
-          <button disabled={busy} onClick={signOut}>{t.logout}</button>
         </>}
         {error && <p role="alert">{error}</p>}
       </main>

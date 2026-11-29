@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fixturePng, owner } from './fixtures.mjs';
+
+const project = 'talera-persistence-' + randomBytes(5).toString('hex');
+const engine = process.env.TALERA_CONTAINER_ENGINE ?? 'docker';
+const server = createServer();
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+const origin = 'http://127.0.0.1:' + port;
+const env = {
+  ...process.env,
+  POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
+  TALERA_DB_PASSWORD: randomBytes(24).toString('hex'),
+  TALERA_BIND: '127.0.0.1',
+  TALERA_PORT: String(port),
+  APP_ORIGIN: origin,
+};
+let cookie;
+const composeArgs = ['compose', '-p', project, '-f', 'compose.yaml'];
+
+function compose(args, input, silent = false) {
+  return execFileSync(engine, [...composeArgs, ...args], {
+    env, input, stdio: [input === undefined ? 'ignore' : 'pipe', silent ? 'pipe' : 'inherit', 'inherit'],
+  });
+}
+
+async function ready() {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const result = await fetch(origin + '/api/v1/health', { signal: AbortSignal.timeout(1000) }).catch(() => null);
+    if (result?.ok) return;
+    await delay(500);
+  }
+  throw new Error('Testanwendung wurde nicht erreichbar');
+}
+
+async function api(method, path, status, data) {
+  const headers = { origin, ...(cookie ? { cookie } : {}) };
+  let body;
+  if (Buffer.isBuffer(data)) {
+    headers['Content-Type'] = 'application/octet-stream';
+    headers['X-File-Name'] = 'fixture.png';
+    body = data;
+  } else if (data) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(data);
+  }
+  const response = await fetch(origin + '/api/v1' + path, { method, headers, body });
+  assert.equal(response.status, status, method + ' ' + path);
+  return response;
+}
+
+try {
+  compose(['up', '-d', '--build']);
+  await ready();
+  compose(['exec', '-T', 'app', 'node', 'apps/api/dist/owner.js', owner.login], owner.password + '\n');
+  const session = await api('POST', '/session', 204, owner);
+  cookie = session.headers.get('set-cookie').split(';')[0];
+  const book = await (await api('POST', '/sources', 201, { type: 'book', title: 'Fixture Buch' })).json();
+  const content = '# Fixture\n**Testtext**';
+  const story = await (await api('POST', '/stories', 201, {
+    story: { title: 'Fixture Persistenz' }, version: { content, sources: [{ sourceId: book.id, pages: '23' }] },
+  })).json();
+  const versionPath = '/stories/' + story.id + '/versions/' + story.preferredVersionId;
+  const image = await (await api('POST', versionPath + '/attachments', 201, fixturePng)).json();
+  const path = '/attachments/' + image.id + '?download=1';
+
+  compose(['down']);
+  compose(['up', '-d']);
+  await ready();
+  const version = await (await api('GET', versionPath, 200)).json();
+  assert.equal(version.content, content);
+  assert.deepEqual(version.attachments, [image]);
+  assert.equal(version.sources[0].pages, '23');
+  assert.equal((await (await api('GET', '/sources/' + book.id, 200)).json()).stories[0].id, story.id);
+  assert.deepEqual(Buffer.from(await (await api('GET', path, 200)).arrayBuffer()), fixturePng);
+  console.log('Container-Neuerstellung: Sitzung, Märchentext, Quellenzuordnung und Originalbild erhalten.');
+
+  const db = ['exec', '-T', 'db'];
+  const dump = compose([...db, 'pg_dump', '-U', 'postgres', '-Fc', 'talera'], undefined, true);
+  compose([...db, 'createdb', '-U', 'postgres', 'talera_restore_test']);
+  compose([...db, 'pg_restore', '-U', 'postgres', '--exit-on-error', '-d', 'talera_restore_test'], dump);
+  const restored = compose([...db, 'psql', '-U', 'postgres', '-d', 'talera_restore_test', '-At', '-v', 'ON_ERROR_STOP=1',
+    '-c', `SELECT encode(a.original, 'hex'), encode(sha256(a.original), 'hex') = a.sha256,
+       v.content, r.pages FROM attachments a
+       JOIN versions v ON v.library_id = a.library_id AND v.id = a.version_id
+       JOIN version_sources r ON r.library_id = v.library_id AND r.version_id = v.id`], undefined, true);
+  assert.equal(restored.toString().trim(), fixturePng.toString('hex') + '|t|' + content + '|23');
+  console.log('Wiederherstellung in separater Testdatenbank: Bild, Prüfsumme, Text und Seitenangabe stimmen überein.');
+} finally {
+  // This project and its volume were generated exclusively for this test.
+  const cleanup = spawnSync(engine, [...composeArgs, 'down', '--volumes'], { env, stdio: 'inherit' });
+  if (cleanup.status !== 0) process.exitCode = 1;
+}

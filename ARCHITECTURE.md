@@ -9,10 +9,17 @@ REST `/api/v1` für stories, versions, sources, tags, tag-groups, origins, cultu
 Einzelbenutzerkonto, keine öffentliche Registrierung. Passwort mit Argon2id, sichere HttpOnly/SameSite-Cookies, CSRF-Schutz bei Cookie-Schreibzugriffen, Rate Limits, TLS über Traefik. MCP separat authentifizieren. Alle Datenzugriffe nach library_id einschränken, auch Anhänge und Suche. Keine Secrets im Repository. Keine externen Tracker. HTML/Editor-Inhalte sanitizen; keine unkontrollierten URL-Imports. Uploads nach Größe und tatsächlichem Typ validieren, zufällige Dateinamen, keine Ausführung, private Auslieferung. PDF/Bild-Vorschau sicher implementieren.
 
 ## Speicherung und Suche
-PostgreSQL-Migrationen, Fremdschlüssel, eindeutige Constraints. Volltextindex für deutsche Texte plus sprachneutrale Suche und Titel-/Tag-Teilstrings; Suchindex bei Änderungen aktualisieren. Dateien in persistentem Volume außerhalb öffentlicher Webroot, Metadaten und SHA-256 in DB. Dateilöschung erst nach erfolgreicher DB-Transaktion bzw. Garbage Collection.
+PostgreSQL-Migrationen, Fremdschlüssel, eindeutige Constraints. Volltextindex für deutsche Texte plus sprachneutrale Suche und Titel-/Tag-Teilstrings; Suchindex bei Änderungen aktualisieren. In Phase 2 speichert PostgreSQL Originalbilder, Vorschau und SHA-256 außerhalb des Webroots in derselben Transaktion wie die Anhangszuordnung. Die Löschung des Eigentümers entfernt die zugehörigen Bilder per Fremdschlüssel. Autorisierte Vorschauen sind neu codierte WebP-Bilder. Originale werden als Downloads ausgeliefert. Ein PostgreSQL-Dump sichert den vollständigen Bibliotheksstand.
 
 ## Offline
 Service Worker für App-Shell, IndexedDB für explizit heruntergeladene Lesedaten je Bibliothek. Manifest mit IDs, Revisionen, Größe; Aktualisierung online, manuelles Entfernen. Keine Schreibwarteschlange. Beim Logout lokale private Daten löschen; bei fehlendem Netzwerk Offline-Lesemodus nur für zuvor autorisiertes Gerät. Lokale Daten sind nicht gegen Zugriff auf entsperrtes Gerät geschützt. Anhänge optional herunterladen.
 
 ## Betrieb
 Compose-Dienste web/api/db, MCP als API-Route oder eigener Dienst mit gemeinsamen Services. DB nicht öffentlich exponieren. Healthchecks, restart policy, persistente Volumes. `.env.example` ohne Geheimnisse. Konsistente Sicherung von DB und Dateien, dokumentierter Restore und Test. Strukturierte Logs ohne Märchentexte oder Tokens. CI: lint, typecheck, unit, integration, browser tests, build.
+
+
+## Bibliotheksdienste in Phase 2
+
+Die REST-Routen lösen die Sitzung auf und übergeben den Actor an den Bibliotheksdienst. Der Dienst prüft die Mitgliedschaft innerhalb seiner Transaktion. Leseoperationen verwenden einen konsistenten Datenbanksnapshot. Änderungen werden pro Bibliothek serialisiert. Revisionen prüfen, ob die Nutzeroberfläche zwischenzeitlich veränderte Daten überschreiben würde. Zusammengesetzte Fremdschlüssel sichern die Zuordnung zu Bibliothek und Eigentümer.
+
+Märchen- und Quellenlisten liefern bis zu 50 Einträge je Seite mit stabiler Sortierung nach Titel und ID. Fassungen haben eigene Ressourcen unterhalb des Märchens. Quellen können unabhängig davon existieren und werden über fassungsbezogene Zitate verknüpft. Ein Wechsel der Quelle schreibt die Zitate und berührt Originaldateien nicht.

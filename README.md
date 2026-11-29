@@ -3,7 +3,7 @@ Die persönliche Märchenbibliothek — Sammeln · Bewahren · Wiederentdecken.
 
 Talera ist eine selbstgehostete, responsive PWA für schriftlich vorliegende Märchen, unabhängig davon, ob sie bereits erarbeitet wurden. Auch mündlich kennengelernte Märchen können anhand einer schriftlichen Vorlage aufgenommen werden; deren bibliografische Herkunft darf unbekannt sein.
 
-Phase 1 stellt die Anmeldung und eine geschützte Startseite für die eigene Bibliothek bereit.
+Die geschützte Bibliothek verwaltet Märchen mit mehreren Fassungen, eigenständige Bücher und weitere Quellen. Jede Fassung kann formatierte Texte, Seitenangaben und Originalbilder enthalten. Die bevorzugte Fassung öffnet sich im Märchendetail. Der Lesemodus bietet einstellbare Typografie und ein Sepia-Farbschema.
 
 ## Lokaler Start
 
@@ -22,11 +22,11 @@ Lege das einzelne Konto über den lokalen Betreiberbefehl an. Der Benutzername h
 
 Öffne anschließend [Talera auf localhost](http://localhost:8080). Bei einem anderen Host-Port muss `APP_ORIGIN` exakt die im Browser verwendete Origin enthalten. Compose bindet standardmäßig an Loopback. Für externen Betrieb wird `APP_ORIGIN` auf die öffentliche HTTPS-Origin gesetzt und TLS vor der Anwendung terminiert. Details zum Login-Limit hinter einem Reverse-Proxy stehen im [Phase-1-Plan](docs/phase-1.md).
 
-Das benannte Compose-Volume enthält Datenbank, Konten und Sitzungen. `docker compose down` behält das Volume. Änderungen der Datenbankpasswörter in `.env` wirken beim erstmaligen Initialisieren. Für ein bestehendes Volume ist eine koordinierte Passwortrotation in PostgreSQL erforderlich.
+Das benannte Compose-Volume enthält Konten, Sitzungen, Bibliotheksdaten, Originalbilder und deren Vorschauen. `docker compose down` behält das Volume. Änderungen der Datenbankpasswörter in `.env` wirken beim erstmaligen Initialisieren. Für ein bestehendes Volume ist eine koordinierte Passwortrotation in PostgreSQL erforderlich.
 
 ## Entwicklung und Tests
 
-Nutze Node 24 und eine separate PostgreSQL-17-Testdatenbank mit dem Suffix `_test`. Die API-Tests erzeugen ein temporäres Schema. Der Browser-Test legt in der Testdatenbank ein synthetisches Konto an.
+Nutze Node 24 und eine separate PostgreSQL-17-Testdatenbank mit dem Suffix `_test`. Die API-Tests erzeugen temporäre Schemas. Die Browser-Tests legen synthetische Daten in der Testdatenbank an.
 
 ```bash
 npm ci
@@ -39,6 +39,14 @@ npm run test:browser
 
 Setze `TEST_DATABASE_URL` vor den Testbefehlen auf die Verbindungs-URL der Testdatenbank. `npm run build` führt die strikte TypeScript-Prüfung aus. Lokaler Betrieb ohne Compose ist nach dem Build mit `DATABASE_URL` und `npm start` möglich.
 
+`npm run test:persistence` startet ein isoliertes Compose-Projekt mit eigenem Volume auf Loopback. Der Test prüft die Container-Neuerstellung und stellt einen Dump in einer zweiten Datenbank im Testcontainer wieder her. Für Podman mit eingerichtetem Compose-Provider verwende `TALERA_CONTAINER_ENGINE=podman npm run test:persistence`.
+
+## Bilder und Sicherung
+
+Scans, Fotos und Buchcover sind als JPEG, PNG oder WebP bis 8 MiB und 24 Millionen Pixel pro Bild möglich. Die Anwendung speichert je Bibliothek bis zu 512 MiB Originale und Vorschauen und je Fassung höchstens 50 Bilder. Der Download liefert das unveränderte Original. Aufnahme und Löschung der Datei sind Teil der Datenbanktransaktion.
+
+Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicherung mit den lokalen Compose-Diensten kann der Betreiber `docker compose exec -T db pg_dump -U postgres -Fc talera > talera.dump` nutzen. Der Dump enthält private Bibliotheksdaten und Konten. Unter kontrollierten Bedingungen lässt er sich mit `pg_restore --exit-on-error` in eine vorbereitete, leere Datenbank mit passender Rolle wiederherstellen. Vor produktiver Nutzung bleibt der vollständige Betriebs- und Restore-Nachweis gemäß Phase 6 erforderlich.
+
 ## Dokumentation
 - [Anforderungen](SPECIFICATION.md)
 - [Architektur](ARCHITECTURE.md)
@@ -48,6 +56,7 @@ Setze `TEST_DATABASE_URL` vor den Testbefehlen auf die Verbindungs-URL der Testd
 - [Roadmap](ROADMAP.md)
 - [Entwicklungsregeln](AGENTS.md)
 - [Phase-1-Plan und Spezifikationsprüfung](docs/phase-1.md)
+- [Phase-2-Plan und technische Entscheidungen](docs/phase-2.md)
 
 ## Entscheidungen
 Fachlicher Umfang und Designrichtung wurden gemeinsam abgestimmt. Konkrete Implementierungsdetails in diesen Dateien sind Vorschläge, insbesondere Authentifizierung, Datenbankschema, API-Verträge und Offline-Strategie. Vor Implementierung auf Kompatibilität prüfen. Keine externe KI-API als Voraussetzung.

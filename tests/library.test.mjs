@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { after, before, test } from 'node:test';
+import pg from 'pg';
+import { createApp } from '../apps/api/dist/app.js';
+import { createOwner } from '../apps/api/dist/auth.js';
+import { migrate } from '../apps/api/dist/database.js';
+import { plainText, sourceFields, storyFields, versionFields } from '../packages/domain/dist/index.js';
+import { fixturePng, owner, testDatabaseUrl } from './fixtures.mjs';
+
+const connectionString = testDatabaseUrl();
+const schema = 'library_' + randomBytes(8).toString('hex');
+const admin = new pg.Pool({ connectionString });
+const pool = new pg.Pool({ connectionString, options: '-c search_path=' + schema });
+const origin = 'https://fixture.example.test';
+let app, own, other;
+
+async function call(method, path, payload, options = {}) {
+  const { cookie = own, headers, status = 200 } = options;
+  const response = await app.inject({ method, url: '/api/v1' + path, payload, headers: { cookie, origin, ...headers } });
+  assert.equal(response.statusCode, status, response.headers['content-type']?.includes('json') ? response.body : undefined);
+  return response;
+}
+
+async function signIn(login) {
+  const response = await call('POST', '/session', { ...owner, login }, { status: 204, cookie: '' });
+  return response.headers['set-cookie'].split(';')[0];
+}
+
+const insertStory = (title, version) => call('POST', '/stories', { story: { title }, version }, { status: 201 }).then(r => r.json());
+const insertBook = title => call('POST', '/sources', { type: 'book', title }, { status: 201 }).then(r => r.json());
+const storyPath = story => '/stories/' + story.id;
+const versionPath = (story, id = story.preferredVersionId) => storyPath(story) + '/versions/' + id;
+const sourcePath = source => '/sources/' + source.id;
+const uploadHeaders = { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent('Seite Ä.png') };
+const putVersion = (story, previous, fields, status = 200) => call('PUT', versionPath(story, previous.id), {
+  version: { ...versionFields.strip().parse(previous), ...fields }, revision: previous.revision,
+}, { status });
+
+before(async () => {
+  await admin.query('CREATE SCHEMA ' + schema);
+  const oldMigration = await readFile(new URL('../apps/api/migrations/001-foundation.sql', import.meta.url), 'utf8');
+  await pool.query(oldMigration);
+  await pool.query(`CREATE TABLE schema_migrations (name text PRIMARY KEY, checksum text NOT NULL,
+    applied_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
+    ['001-foundation.sql', createHash('sha256').update(oldMigration).digest('hex')]);
+  assert.equal(await createOwner(pool, owner.login, owner.password), true);
+  await migrate(pool);
+  const { rows: [second] } = await pool.query(`INSERT INTO users (login, password_hash)
+    SELECT $1, password_hash FROM users WHERE login=$2 RETURNING id`, ['fixture-other', owner.login]);
+  const { rows: [library] } = await pool.query('INSERT INTO libraries (name) VALUES ($1) RETURNING id', ['Fixture B']);
+  await pool.query("INSERT INTO memberships VALUES ($1,$2,'owner')", [second.id, library.id]);
+  app = await createApp(pool, origin);
+  own = await signIn(owner.login);
+  other = await signIn('fixture-other');
+});
+
+after(async () => {
+  await app?.close();
+  await pool.end();
+  try { await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); }
+  finally { await admin.end(); }
+});
+
+test('Additive Migration erhält Konto und integriert Märchen, Fassungen, Archiv und Revisionen', async () => {
+  const library = (await call('GET', '/library')).json();
+  assert.equal(library.name, 'Meine Bibliothek');
+  await call('POST', '/stories', { story: { title: 'Fixture ohne Vorlage' }, version: {} }, { status: 400 });
+  assert.equal((await call('GET', '/stories')).json().items.length, 0);
+  const story = await insertStory('Fixture Märchen A', { title: 'Text A', content: '# Fixture\n**Eins** *zwei*' });
+  assert.equal(story.revision, 1);
+  const version = (await call('GET', versionPath(story))).json();
+  assert.equal(version.wordCount, 3);
+  assert.equal(plainText(version.content), 'Fixture\nEins zwei');
+  const conflicting = await Promise.all(['Text B', 'Text C'].map(content => app.inject({
+    method: 'PUT', url: '/api/v1' + versionPath(story), headers: { origin, cookie: own },
+    payload: { revision: version.revision, version: { content } },
+  })));
+  assert.deepEqual(conflicting.map(result => result.statusCode).sort(), [200, 409]);
+  const second = (await call('POST', storyPath(story) + '/versions', {
+    writtenTemplate: true, personalDurationSeconds: 80, title: 'Leere Fixture',
+  }, { status: 201 })).json();
+  assert.equal(second.durationSeconds, null);
+  const latest = (await call('GET', storyPath(story))).json();
+  const update = { story: { ...storyFields.strip().parse(latest), favorite: true }, revision: latest.revision,
+    archived: true, preferredVersionId: second.id };
+  await call('PUT', storyPath(story), { ...update, preferredVersionId: randomUUID() }, { status: 400 });
+  const archived = (await call('PUT', storyPath(story), update)).json();
+  assert.equal(archived.preferredVersionId, second.id);
+  assert.ok(archived.archivedAt);
+  assert.equal((await call('GET', '/stories')).json().items.length, 0);
+  assert.equal((await call('GET', '/stories?archived=true')).json().items[0].id, story.id);
+  await call('PUT', storyPath(story), { ...update, archived: false, revision: archived.revision });
+  await call('DELETE', versionPath(story, second.id), { revision: second.revision }, { status: 204 });
+  const remaining = (await call('GET', storyPath(story))).json();
+  assert.equal(remaining.preferredVersionId, version.id);
+  await call('DELETE', versionPath(story), { revision: remaining.versions[0].revision }, { status: 409 });
+  await call('DELETE', storyPath(story), { revision: remaining.revision }, { status: 204 });
+  await call('GET', storyPath(story), undefined, { status: 404 });
+});
+
+test('Bücher ohne Märchen und nachträgliche Quellenzuordnung erhalten Text und Original', async () => {
+  const book = await insertBook('Fixture Buch');
+  assert.deepEqual(book.stories, []);
+  const bookFields = sourceFields.strip().parse(book);
+  const editedBook = (await call('PUT', sourcePath(book), {
+    source: { ...bookFields, author: 'Fixture Autor', year: '1900' }, revision: book.revision,
+  })).json();
+  assert.equal(editedBook.author, 'Fixture Autor');
+  const unknown = (await call('POST', '/sources', { type: 'unknown' }, { status: 201 })).json();
+  const first = await insertStory('Fixture Zuordnung A', { content: '# **Fixture**\n*Probe*', sources: [{ sourceId: unknown.id }] });
+  const uploaded = (await call('POST', versionPath(first) + '/attachments', fixturePng, { status: 201, headers: uploadHeaders })).json();
+  const file = '/attachments/' + uploaded.id;
+  const view = await call('GET', file);
+  assert.equal(view.headers['cache-control'], 'no-store');
+  assert.equal(view.headers['x-content-type-options'], 'nosniff');
+  assert.equal(view.headers['content-type'], 'image/webp');
+  assert.equal(view.headers['cross-origin-resource-policy'], 'same-origin');
+  assert.equal(view.rawPayload.subarray(8, 12).toString(), 'WEBP');
+  const original = await call('GET', file + '?download=1');
+  assert.match(original.headers['content-disposition'], /attachment; filename\*=UTF-8''Seite%20%C3%84\.png/);
+  assert.deepEqual(original.rawPayload, fixturePng);
+  const version = (await call('GET', versionPath(first))).json();
+  assert.equal(version.sources[0].sourceId, unknown.id);
+  const assigned = (await putVersion(first, version, { sources: [{ sourceId: book.id, pages: '12–15' }] })).json();
+  assert.equal(assigned.content, version.content);
+  assert.deepEqual(assigned.attachments, [uploaded]);
+  assert.equal(assigned.sources[0].pages, '12–15');
+  const second = await insertStory('Fixture Zuordnung B', { sources: [{ sourceId: book.id, pages: '22' }] });
+  assert.deepEqual((await call('GET', sourcePath(book))).json().stories.map(item => item.id), [first.id, second.id]);
+  await call('DELETE', sourcePath(book), { revision: editedBook.revision }, { status: 409 });
+  await call('DELETE', sourcePath(unknown), { revision: unknown.revision }, { status: 204 });
+  const cover = (await call('POST', sourcePath(book) + '/cover', fixturePng, { status: 201, headers: uploadHeaders })).json();
+  await call('POST', sourcePath(book) + '/cover', fixturePng, { status: 409, headers: uploadHeaders });
+  assert.equal((await call('GET', sourcePath(book))).json().cover.id, cover.id);
+  await call('DELETE', file, undefined, { status: 204 });
+  await call('GET', file, undefined, { status: 404 });
+  assert.deepEqual((await call('GET', versionPath(first))).json().attachments, []);
+  for (const story of [first, second]) {
+    const latest = (await call('GET', storyPath(story))).json();
+    await call('DELETE', storyPath(story), { revision: latest.revision }, { status: 204 });
+  }
+  const latestBook = (await call('GET', sourcePath(book))).json();
+  await call('DELETE', sourcePath(book), { revision: latestBook.revision }, { status: 204 });
+  await call('GET', '/attachments/' + cover.id, undefined, { status: 404 });
+});
+
+test('Fremde Bibliotheksdaten, ungeprüfte Bilder und ungültige Webadressen bleiben gesperrt', async () => {
+  const story = await insertStory('Fixture Privat', { content: '<script>fixture</script>' });
+  const book = await insertBook('Fixture Privatbuch');
+  const target = versionPath(story) + '/attachments';
+  const image = (await call('POST', target, fixturePng, { status: 201, headers: uploadHeaders })).json();
+  const file = '/attachments/' + image.id;
+  for (const path of [storyPath(story), versionPath(story), sourcePath(book), file, file + '?download=1']) {
+    await call('GET', path, undefined, { cookie: other, status: 404 });
+    await call('GET', path, undefined, { cookie: '', status: 401 });
+  }
+  await call('DELETE', file, undefined, { cookie: other, status: 404 });
+  await call('DELETE', storyPath(story), { revision: 1 }, { cookie: other, status: 404 });
+  await call('DELETE', sourcePath(book), { revision: 1 }, { cookie: other, status: 404 });
+  await call('POST', target, fixturePng, { cookie: other, status: 404, headers: uploadHeaders });
+  await call('POST', target, fixturePng, { status: 403, headers: { ...uploadHeaders, origin: 'https://other.example.test' } });
+  await call('POST', target, Buffer.from('<svg></svg>'), { status: 415, headers: uploadHeaders });
+  await call('POST', target, fixturePng.subarray(0, 14), { status: 415, headers: uploadHeaders });
+  await call('POST', target, Buffer.alloc(8 * 1024 * 1024 + 1), { status: 413, headers: uploadHeaders });
+  await call('POST', '/sources', { type: 'web', title: 'Fixture', url: 'javascript:alert(1)' }, { status: 400 });
+  await call('POST', '/stories', { story: { title: 'Fixture cross' }, version: { sources: [{ sourceId: book.id }] } },
+    { cookie: other, status: 400 });
+  assert.deepEqual((await call('GET', '/stories', undefined, { cookie: other })).json().items, []);
+  assert.deepEqual((await call('GET', '/sources', undefined, { cookie: other })).json().items, []);
+  const latest = (await call('GET', storyPath(story))).json();
+  await call('DELETE', storyPath(story), { revision: latest.revision }, { status: 204 });
+  await call('GET', file, undefined, { status: 404 });
+});
+
+test('Lesetempo und persönliche Dauer wirken auf die bevorzugte Fassung', async () => {
+  const story = await insertStory('Fixture Dauer', { content: 'wort '.repeat(120) });
+  assert.deepEqual((await call('GET', '/reading-preferences')).json(), { speed: 130 });
+  await call('PUT', '/reading-preferences', { speed: 120 });
+  assert.equal((await call('GET', storyPath(story))).json().durationSeconds, 60);
+  const version = (await call('GET', versionPath(story))).json();
+  await putVersion(story, version, { personalDurationSeconds: 123 });
+  assert.equal((await call('GET', storyPath(story))).json().durationSeconds, 123);
+  assert.deepEqual((await call('GET', '/reading-preferences', undefined, { cookie: other })).json(), { speed: 130 });
+});

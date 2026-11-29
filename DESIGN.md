@@ -23,3 +23,7 @@ Märchenkopf mit Metadaten, Fassungswahl, Quelle, Tags, Lesen/Bearbeiten. Editor
 
 ## Interaktion
 Tastaturbedienung, sichtbarer Fokus, semantische Labels, reduzierte Bewegung, Touch-Ziele mindestens 44px als Ziel. Leere Zustände mit nächster Aktion; Lade-/Fehlerzustände; destruktive Aktionen bestätigen. Keine dekorativen Pflichtbilder.
+
+## Umsetzung in Phase 2
+
+Eine kompakte Kopfnavigation gibt den Märchen, Büchern und weiteren Quellen eigene Ansichten. Karten nutzen Typografie und optionale Buchcover. Die Listenansicht und das Farbschema werden im Browser gespeichert. Bei schmalem Bildschirm stehen Editor und Originalbilder untereinander. Die Leseansicht erhält ihre eigenen Typografie- und Farbregler und blendet die Bibliotheksnavigation aus. Filter und deren Panel folgen beim Ausbau der Organisation.
