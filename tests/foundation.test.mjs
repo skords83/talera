@@ -130,6 +130,40 @@ test('Anmeldeversuche werden serverseitig begrenzt', async () => {
   }
 });
 
+test('Nur der konfigurierte Proxy liefert die Client-IP für das Login-Limit', async () => {
+  const proxy = '192.0.2.10';
+  const proxied = await createApp(pool, origin, false, proxy);
+  const attempt = (remoteAddress, forwardedFor) => proxied.inject({
+    method: 'POST', url: session, remoteAddress, payload: {},
+    headers: { origin, 'x-forwarded-for': forwardedFor },
+  });
+  try {
+    for (let index = 1; index <= 8; index++) {
+      assert.equal((await attempt(proxy, `203.0.113.${index}, 198.51.100.10`)).statusCode, 400);
+      assert.equal((await attempt('192.0.2.11', `203.0.113.${index}`)).statusCode, 400);
+      assert.equal((await attempt(proxy, 'not-an-ip')).statusCode, 400);
+    }
+    assert.equal((await attempt(proxy, '203.0.113.99, 198.51.100.10')).statusCode, 429);
+    assert.equal((await attempt(proxy, '203.0.113.99, 2001:db8::10')).statusCode, 400);
+    assert.equal((await attempt('192.0.2.11', '203.0.113.99')).statusCode, 429);
+    assert.equal((await attempt(proxy, '203.0.113.99, invalid')).statusCode, 429);
+    const spoofedOrigin = await proxied.inject({
+      method: 'POST', url: session, remoteAddress: proxy, payload: owner,
+      headers: { origin: 'https://other.example.test', 'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'https' },
+    });
+    assert.equal(spoofedOrigin.statusCode, 403);
+  } finally {
+    await proxied.close();
+  }
+});
+
+test('Proxy-Konfiguration verlangt eine feste IPv4-Adresse und HTTPS', async () => {
+  for (const address of ['', 'true', '192.0.2.0/24']) {
+    await assert.rejects(createApp(pool, origin, false, address), /TRUSTED_PROXY_IP/);
+  }
+  await assert.rejects(createApp(pool, 'http://localhost:8080', false, '192.0.2.10'), /TRUSTED_PROXY_IP/);
+});
+
 function login(payload) {
   return app.inject({ method: 'POST', url: session, headers: { origin }, payload });
 }

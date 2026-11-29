@@ -20,7 +20,7 @@ Lege das einzelne Konto über den lokalen Betreiberbefehl an. Der Benutzername h
 )
 ```
 
-Öffne anschließend [Talera auf localhost](http://localhost:8080). Bei einem anderen Host-Port muss `APP_ORIGIN` exakt die im Browser verwendete Origin enthalten. Compose bindet standardmäßig an Loopback. Für externen Betrieb wird `APP_ORIGIN` auf die öffentliche HTTPS-Origin gesetzt und TLS vor der Anwendung terminiert. Details zum Login-Limit hinter einem Reverse-Proxy stehen im [Phase-1-Plan](docs/phase-1.md).
+Öffne anschließend [Talera auf localhost](http://localhost:8080). Bei einem anderen Host-Port muss `APP_ORIGIN` exakt die im Browser verwendete Origin enthalten. Compose bindet standardmäßig an Loopback. Für externen Betrieb wird `APP_ORIGIN` auf die öffentliche HTTPS-Origin gesetzt und TLS vor der Anwendung terminiert. Für GHCR, Dockhand und Traefik siehe die [Deployment-Anleitung](docs/deployment.md).
 
 Das benannte Compose-Volume enthält Konten, Sitzungen, Bibliotheksdaten, Originalbilder und deren Vorschauen. `docker compose down` behält das Volume. Änderungen der Datenbankpasswörter in `.env` wirken beim erstmaligen Initialisieren. Für ein bestehendes Volume ist eine koordinierte Passwortrotation in PostgreSQL erforderlich.
 
@@ -55,6 +55,7 @@ Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicheru
 - [MCP](MCP.md)
 - [Roadmap](ROADMAP.md)
 - [Entwicklungsregeln](AGENTS.md)
+- [Deployment mit GHCR, Dockhand und Traefik](docs/deployment.md)
 - [Phase-1-Plan und Spezifikationsprüfung](docs/phase-1.md)
 - [Phase-2-Plan und technische Entscheidungen](docs/phase-2.md)
 

@@ -15,8 +15,12 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
-COPY --from=build /app/apps/api apps/api
+COPY --from=build /app/apps/api/package.json apps/api/
+COPY --from=build /app/apps/api/dist apps/api/dist
+COPY --from=build /app/apps/api/migrations apps/api/migrations
 COPY --from=build /app/apps/web/public-build apps/web/public-build
-COPY --from=build /app/packages/domain packages/domain
+COPY --from=build /app/packages/domain/package.json packages/domain/
+COPY --from=build /app/packages/domain/dist packages/domain/dist
+EXPOSE 8080
 USER node
 CMD ["node", "apps/api/dist/main.js"]

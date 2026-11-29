@@ -3,5 +3,6 @@ dist/
 public-build/
 *.tsbuildinfo
 .env
+.env.restore
 test-results/
 playwright-report/

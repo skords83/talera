@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isIP, isIPv4 } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import rateLimit from '@fastify/rate-limit';
 import staticFiles from '@fastify/static';
@@ -10,12 +11,15 @@ import { LibraryError } from './library.js';
 import { libraryRoutes } from './library-routes.js';
 import { readLibrary } from './database.js';
 
-export async function createApp(pool: Pool, publicOrigin: string, logger = false) {
+export async function createApp(pool: Pool, publicOrigin: string, logger = false, trustedProxyIp?: string) {
   const url = new URL(publicOrigin);
   const secure = url.protocol === 'https:';
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.origin !== publicOrigin || (!secure && !(url.protocol === 'http:' && loopback))) {
     throw new Error('APP_ORIGIN muss eine HTTPS-Origin oder eine lokale HTTP-Origin sein');
+  }
+  if (trustedProxyIp !== undefined && (!secure || !isIPv4(trustedProxyIp))) {
+    throw new Error('TRUSTED_PROXY_IP erfordert eine einzelne IPv4-Adresse und eine HTTPS-Origin');
   }
   const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 4096 });
   const fallback = await hashPassword(randomBytes(32).toString('hex'));
@@ -40,7 +44,17 @@ export async function createApp(pool: Pool, publicOrigin: string, logger = false
     }
   });
 
-  await app.register(rateLimit, { global: false });
+  await app.register(rateLimit, {
+    global: false,
+    keyGenerator: request => {
+      const peer = request.ip.replace(/^::ffff:(?=\d+\.)/, '');
+      if (peer !== trustedProxyIp) return peer;
+      // Traefik appends the address of its client as the rightmost entry.
+      const forwardedFor = request.headers['x-forwarded-for'];
+      const client = typeof forwardedFor === 'string' ? forwardedFor.split(',').at(-1)?.trim() : undefined;
+      return client && isIP(client) ? client : peer;
+    },
+  });
   app.get('/api/v1/health', async (_request, reply) => {
     try {
       await pool.query('SELECT 1');

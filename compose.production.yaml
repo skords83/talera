@@ -1,0 +1,75 @@
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: talera
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      TALERA_DB_PASSWORD: ${TALERA_DB_PASSWORD:?Set TALERA_DB_PASSWORD}
+    configs:
+      - source: init_database
+        target: /docker-entrypoint-initdb.d/10-talera.sql
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "talera", "-d", "talera"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+
+  app:
+    image: ${TALERA_IMAGE:-ghcr.io/skords83/talera:latest}
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://talera:${TALERA_DB_PASSWORD:?Set TALERA_DB_PASSWORD}@db:5432/talera
+      BIND_HOST: 0.0.0.0
+      APP_ORIGIN: https://${TALERA_DOMAIN:-talera.skords.de}
+      TRUSTED_PROXY_IP: ${TRAEFIK_PROXY_IP:?Set TRAEFIK_PROXY_IP to Traefik's address on the external network}
+    networks:
+      - database
+      - traefik
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
+      traefik.http.routers.talera.rule: "Host(`${TALERA_DOMAIN:-talera.skords.de}`)"
+      traefik.http.routers.talera.entrypoints: ${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}
+      traefik.http.routers.talera.tls: "true"
+      traefik.http.routers.talera.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-letsencrypt}
+      traefik.http.routers.talera.service: talera
+      traefik.http.services.talera.loadbalancer.server.port: "8080"
+
+configs:
+  init_database:
+    # Keep in sync with ops/init-database.sql. Inline for Dockhand's editor.
+    content: |
+      \getenv app_password TALERA_DB_PASSWORD
+      CREATE ROLE talera LOGIN PASSWORD :'app_password';
+      ALTER DATABASE talera OWNER TO talera;
+
+networks:
+  database:
+    internal: true
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}
+
+volumes:
+  database:

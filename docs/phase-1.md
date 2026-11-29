@@ -32,3 +32,5 @@ Der Anmelderatenbegrenzer läuft im Speicher einer API-Instanz und nutzt die dir
 - `npm run lint` und `npm run build` einschließlich strikter Typprüfung waren erfolgreich. Vite meldet zwei Annotationen in Zod, die Rollup beim Bündeln entfernt. `npm audit --audit-level=low` meldete keine bekannten Schwachstellen.
 - `npm test` bestand sechs Integrationstests mit PostgreSQL 17. `npm run test:browser` bestand drei Chromium-Tests für Anmeldung, Mobilbreite, Tastaturfokus und Kontrast.
 - `podman-compose up -d --build` startete den Stack mit Node 24 im App-Container. Konto, Bibliotheks-ID und authentifizierte Sitzung blieben nach `down` und erneuter Container-Erstellung erhalten. Die Datenbankrolle der Anwendung hat keine Superuser-Rechte. Verwendet wurden Podman Compose und lokales Chromium. GitHub Actions und Docker Engine wurden in dieser Umgebung nicht ausgeführt.
+
+Die Vertrauensregel für den produktiven Ein-Proxy-Betrieb ist in der [Deployment-Anleitung](deployment.md) beschrieben.
