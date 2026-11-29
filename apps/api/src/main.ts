@@ -1,0 +1,21 @@
+import { createApp } from './app.js';
+import { migrate, openDatabase } from './database.js';
+
+const pool = openDatabase();
+pool.on('error', () => process.stderr.write('Inaktive Datenbankverbindung unterbrochen\n'));
+
+try {
+  await migrate(pool);
+  const app = await createApp(pool, process.env.APP_ORIGIN ?? 'http://localhost:8080', true);
+  await app.listen({ host: process.env.BIND_HOST ?? '127.0.0.1', port: Number(process.env.PORT ?? 8080) });
+  const stop = async () => {
+    await app.close();
+    await pool.end();
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+} catch {
+  process.stderr.write('Talera konnte nicht starten. Datenbank, Migrationen und Konfiguration prüfen.\n');
+  await pool.end();
+  process.exitCode = 1;
+}

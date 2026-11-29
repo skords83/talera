@@ -1,0 +1,37 @@
+:root {
+  color-scheme: light;
+  --background: #f5f3ed;
+  --surface: #fff;
+  --secondary-surface: #e5e8e0;
+  --accent: #435b4c;
+  --on-accent: #fff;
+  --text: #303b40;
+  --bronze: #a58960;
+  --ui-font: Inter, system-ui, sans-serif;
+  --heading-font: Lora, Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #181e26;
+    --surface: #252f38;
+    --secondary-surface: #38483f;
+    --accent: #b99b69;
+    --on-accent: #181e26;
+    --text: #e5d8c1;
+    --bronze: #d6b887;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--text); font: 1rem/1.55 var(--ui-font); }
+.shell { max-width: 34rem; margin: 0 auto; padding: clamp(1rem, 5vw, 3rem); }
+.wordmark { color: var(--accent); font: 500 2rem/1.25 var(--heading-font); margin-block-end: 1.5rem; }
+.surface { background: var(--surface); border-radius: .75rem; padding: clamp(1rem, 5vw, 2rem); }
+h1 { margin: 0 0 1.25rem; font: 500 1.75rem/1.3 var(--heading-font); }
+form, label { display: grid; gap: .5rem; }
+form { gap: 1.25rem; }
+input, button { min-height: 44px; border-radius: .375rem; font: inherit; padding: .5rem .75rem; }
+input { width: 100%; color: var(--text); background: var(--surface); border: 1px solid var(--accent); }
+button { background: var(--accent); color: var(--on-accent); border: 1px solid transparent; font-weight: 600; cursor: pointer; }
+button:disabled { cursor: wait; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

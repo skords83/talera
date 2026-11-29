@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public-build/
+*.tsbuildinfo
+.env
+test-results/
+playwright-report/

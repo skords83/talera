@@ -1,0 +1,23 @@
+{
+  "name": "talera",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24 <27" },
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -b",
+    "build": "npm run typecheck && npm run build -w @talera/web",
+    "start": "node apps/api/dist/main.js",
+    "owner": "node apps/api/dist/owner.js",
+    "test": "node --test tests/foundation.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}
