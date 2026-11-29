@@ -1,0 +1,10 @@
+# Entwicklungsplan
+
+1. **Fundament:** Monorepo, Compose, Migrationen, Auth, Mandantentrennung, CI, Design-Tokens. Abnahme: sauberer Start, Login, Tests, persistente DB.
+2. **Bibliothek:** Märchen, Fassungen, Quellen/Bücher, Anhänge, Editor und Lesen. Abnahme: mehrere Fassungen, unbekannte Quelle, spätere Zuordnung, Buch ohne Märchen.
+3. **Organisation:** Tag-Gruppen, Hierarchien, Volltext, Filter, Favoriten, Status, manuelle/dynamische Sammlungen. Abnahme: kombinierte Filter, Nachfahren, Merge, gespeicherte Filter.
+4. **Posteingang und MCP:** Fotoaufnahme, Entwürfe, Veröffentlichung, Tools und Auth. Abnahme: vollständiger Importworkflow, Duplikatvorschläge, Rechte- und Konflikttests. MCP-Protokoll bereits in Phase 1 als Architekturgrenze berücksichtigen.
+5. **PWA und Offline:** responsive UI, Installierbarkeit, Lesedownloads, Aktualisierung und Löschung. Abnahme: Offline-Test im Browser, Logout löscht lokale Daten.
+6. **Release:** Sicherheitsprüfung, Accessibility, Backup/Restore, Traefik-Beispiel, Betriebsdoku, End-to-End-Tests. Keine Freigabe ohne nachgewiesenen Restore und Kernworkflow.
+
+Später: Erzählwerkstatt, persönliche Fassungen und Notizen, Historie, Feedback, Mehrbenutzer-UI. Keine dieser Funktionen vorziehen ohne Nutzerentscheidung.
