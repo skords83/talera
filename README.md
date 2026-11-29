@@ -5,6 +5,8 @@ Talera ist eine selbstgehostete, responsive PWA für schriftlich vorliegende Mä
 
 Die geschützte Bibliothek verwaltet Märchen mit mehreren Fassungen, eigenständige Bücher und weitere Quellen. Jede Fassung kann formatierte Texte, Seitenangaben und Originalbilder enthalten. Die bevorzugte Fassung öffnet sich im Märchendetail. Der Lesemodus bietet einstellbare Typografie und ein Sepia-Farbschema.
 
+Die Bibliothek bietet eine serverseitige Suche über alle Fassungen, Filter, geografische Herkunftshierarchien, Kulturkreise und verwaltete Schlagwörter. Persönliche Sammlungen lassen sich manuell zusammenstellen oder über gespeicherte Filter automatisch befüllen.
+
 ## Lokaler Start
 
 Voraussetzungen sind Docker mit Compose v2 und Bash. Kopiere `.env.example` nach `.env` und setze zwei verschiedene zufällige Datenbankpasswörter aus URL-sicheren Zeichen. Starte Talera mit `docker compose up -d --build`.
@@ -59,6 +61,7 @@ Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicheru
 - [Phase-1-Plan und Spezifikationsprüfung](docs/phase-1.md)
 - [Phase-2-Plan und technische Entscheidungen](docs/phase-2.md)
 - [Phase 2.1 und Abnahmebilder](docs/phase-2.1.md)
+- [Phase 3 und Abnahmebilder](docs/phase-3.md)
 
 ## Entscheidungen
 Fachlicher Umfang und Designrichtung wurden gemeinsam abgestimmt. Konkrete Implementierungsdetails in diesen Dateien sind Vorschläge, insbesondere Authentifizierung, Datenbankschema, API-Verträge und Offline-Strategie. Vor Implementierung auf Kompatibilität prüfen. Keine externe KI-API als Voraussetzung.

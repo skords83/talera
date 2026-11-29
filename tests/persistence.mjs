@@ -62,8 +62,12 @@ try {
   cookie = session.headers.get('set-cookie').split(';')[0];
   const book = await (await api('POST', '/sources', 201, { type: 'book', title: 'Fixture Buch' })).json();
   const content = '# Fixture\n**Testtext**';
+  const term = await (await api('POST', '/taxonomy', 201, { kind: 'origin', name: 'Fixture Herkunft', parentId: null })).json();
+  const collection = await (await api('POST', '/collections', 201, {
+    name: 'Fixture Sammlung', filter: { version: 1, criteria: { origins: [term.id] } },
+  })).json();
   const story = await (await api('POST', '/stories', 201, {
-    story: { title: 'Fixture Persistenz' }, version: { content, sources: [{ sourceId: book.id, pages: '23' }] },
+    story: { title: 'Fixture Persistenz', originIds: [term.id] }, version: { content, sources: [{ sourceId: book.id, pages: '23' }] },
   })).json();
   const versionPath = '/stories/' + story.id + '/versions/' + story.preferredVersionId;
   const image = await (await api('POST', versionPath + '/attachments', 201, fixturePng)).json();
@@ -78,7 +82,9 @@ try {
   assert.equal(version.sources[0].pages, '23');
   assert.equal((await (await api('GET', '/sources/' + book.id, 200)).json()).stories[0].id, story.id);
   assert.deepEqual(Buffer.from(await (await api('GET', path, 200)).arrayBuffer()), fixturePng);
-  console.log('Container-Neuerstellung: Sitzung, Märchentext, Quellenzuordnung und Originalbild erhalten.');
+  const catalog = await (await api('POST', '/catalog/search', 200, { collectionId: collection.id, filter: { q: 'testtext' } })).json();
+  assert.deepEqual(catalog.items.map(item => item.id), [story.id]);
+  console.log('Container-Neuerstellung: Sitzung, Märchentext, Quellenzuordnung, Originalbild und dynamische Sammlung erhalten.');
 
   const db = ['exec', '-T', 'db'];
   const dump = compose([...db, 'pg_dump', '-U', 'postgres', '-Fc', 'talera'], undefined, true);
@@ -90,7 +96,14 @@ try {
        JOIN versions v ON v.library_id = a.library_id AND v.id = a.version_id
        JOIN version_sources r ON r.library_id = v.library_id AND r.version_id = v.id`], undefined, true);
   assert.equal(restored.toString().trim(), fixturePng.toString('hex') + '|t|' + content + '|23');
-  console.log('Wiederherstellung in separater Testdatenbank: Bild, Prüfsumme, Text und Seitenangabe stimmen überein.');
+  const restoredCollection = compose([...db, 'psql', '-U', 'postgres', '-d', 'talera_restore_test', '-At', '-v', 'ON_ERROR_STOP=1',
+    '-c', `SELECT t.name,c.name FROM collections c JOIN story_terms l ON l.library_id=c.library_id
+       AND c.filter->'criteria'->'origins' ? l.term_id::text
+       JOIN taxonomy t ON t.library_id=l.library_id AND t.id=l.term_id
+       JOIN stories s ON s.library_id=l.library_id AND s.id=l.story_id
+       WHERE s.search_text LIKE '%persistenz%'`], undefined, true);
+  assert.equal(restoredCollection.toString().trim(), 'Fixture Herkunft|Fixture Sammlung');
+  console.log('Wiederherstellung: Originaldaten, Suchspalten, Herkunft und Sammlung stimmen überein.');
 } finally {
   // This project and its volume were generated exclusively for this test.
   const cleanup = spawnSync(engine, [...composeArgs, 'down', '--volumes'], { env, stdio: 'inherit' });

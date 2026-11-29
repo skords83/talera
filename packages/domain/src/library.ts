@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { organizationIds } from './organization.js';
 
 export const id = z.uuid();
 const text = (limit: number) => z.string().max(limit).refine(value => !value.includes('\0'));
@@ -12,6 +13,9 @@ export const storyFields = z.strictObject({
   aliases: lines,
   summary: notes,
   origin: short,
+  originIds: organizationIds.optional(),
+  cultureIds: organizationIds.optional(),
+  tagIds: organizationIds.optional(),
   cultures: lines,
   status: z.enum(['collected', 'planned', 'repertoire']).default('collected'),
   favorite: z.boolean().default(false),
@@ -38,6 +42,7 @@ export const attachmentOrder = z.strictObject({ revision, ids: z.array(id).min(1
 export const versionFields = z.strictObject({
   title: short, content: z.union([text(250000), richDocument.refine(doc => plainText(doc).length <= 250000)]).default(''), language: short,
   translator: short, adapter: short, origin: short,
+  originIds: organizationIds.optional(), cultureIds: organizationIds.optional(), tagIds: organizationIds.optional(),
   writtenTemplate: z.boolean().default(false),
   personalDurationSeconds: z.int().min(1).max(86400).nullable().default(null),
   sources: citations.default([]),
@@ -60,6 +65,7 @@ export type VersionSummary = {
 export type StorySummary = StoryFields & {
   id: string; preferredVersionId: string; archivedAt: string | null; revision: number;
   versionCount: number; durationSeconds: number | null;
+  matchingVersions?: { id: string; title: string }[];
 };
 export type Story = StorySummary & { versions: VersionSummary[] };
 export type Attachment = { id: string; name: string; size: number; mime: string };

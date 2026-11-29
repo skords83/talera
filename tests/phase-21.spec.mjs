@@ -16,6 +16,7 @@ test.beforeAll(async ({ request, baseURL }) => {
     expect(response.status()).toBe(201);
     return response.json();
   }
+  await post('/taxonomy', { kind: 'culture', name: 'Fixture Kultur', parentId: null });
   const book = await post('/sources', { type: 'book', title: 'Nordlicht und Waldpfade', editor: 'Fixture Herausgabe', year: '1924' });
   bookRoute = '/sources/' + book.id;
   await post('/sources', { type: 'book', title: 'Geschichten am Hafen', author: 'Fixture Autorin', year: '1936' });
@@ -57,8 +58,9 @@ test('Bibliothek, einklappbare Navigation, getrennte Ansichten und Formularberei
   await page.getByRole('group', { name: 'Alternativtitel', exact: true }).getByRole('button', { name: 'Hinzufügen' }).click();
   await page.getByLabel('Alternativtitel 1').fill('Fixture Alternative');
   await page.getByRole('button', { name: 'Einordnung', exact: true }).click();
-  await page.getByRole('group', { name: 'Kulturkreise', exact: true }).getByRole('button', { name: 'Hinzufügen' }).click();
-  await page.getByLabel('Kulturkreise 1').fill('Fixture Kultur');
+  const culture = page.locator('#einordnung').getByRole('group', { name: 'Kulturkreise', exact: true });
+  await culture.getByRole('searchbox').fill('Fixture Kul');
+  await culture.getByRole('button', { name: 'Fixture Kultur', exact: true }).click();
   await page.getByRole('button', { name: 'Fassung und schriftliche Vorlage' }).click();
   await page.getByLabel('Minuten', { exact: true }).fill('6');
   await page.getByLabel('Sekunden', { exact: true }).fill('15');

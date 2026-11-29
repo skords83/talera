@@ -61,11 +61,11 @@ before(async () => {
     await db.query('BEGIN');
     await db.query(`INSERT INTO stories
       (library_id,id,title,aliases,summary,origin,cultures,status,favorite,preferred_version_id)
-      VALUES ($1,$2,'Fixture Bestandsmärchen','{}','','','{}','collected',false,$3)`,
+      VALUES ($1,$2,'Fixture Bestandsmärchen','{}','','Kongo?','{"Fixture Kultur A","Fixture Kultur B"}','collected',false,$3)`,
     [libraryId, legacyStory.id, legacyStory.preferredVersionId]);
     await db.query(`INSERT INTO versions
       (library_id,id,story_id,title,content,plain_text,language,translator,adapter,origin,written_template,word_count)
-      VALUES ($1,$2,$3,'',$4,$5,'','','','',false,3)`,
+      VALUES ($1,$2,$3,'',$4,$5,'','','','Unklare Region / Variante',false,3)`,
     [libraryId, legacyStory.preferredVersionId, legacyStory.id, legacyContent, plainText(legacyContent)]);
     for (const [index, attachment] of legacyPages.entries()) {
       await db.query(`INSERT INTO attachments (library_id,id,version_id,original_name,mime,size,sha256,original,preview,created_at)
@@ -75,6 +75,10 @@ before(async () => {
     }
     await db.query('COMMIT');
   } finally { db.release(); }
+  const phase21 = await readFile(new URL('../apps/api/migrations/003-editor-and-page-order.sql', import.meta.url), 'utf8');
+  await pool.query(phase21);
+  await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
+    ['003-editor-and-page-order.sql', createHash('sha256').update(phase21).digest('hex')]);
   await migrate(pool);
   const { rows: [second] } = await pool.query(`INSERT INTO users (login, password_hash)
     SELECT $1, password_hash FROM users WHERE login=$2 RETURNING id`, ['fixture-other', owner.login]);
@@ -92,10 +96,25 @@ after(async () => {
   finally { await admin.end(); }
 });
 
-test('Phase-2-Bestand erhält Text und Seitenreihenfolge bei der additiven Migration', async () => {
+test('Phase-2.1-Bestand erhält Herkunft, Kultur, Text und Seitenreihenfolge bei der additiven Migration', async () => {
   const path = versionPath(legacyStory);
   const initial = (await call('GET', path)).json();
   assert.equal(initial.content, legacyContent);
+  assert.equal(initial.origin, 'Unklare Region / Variante');
+  const migrated = (await call('GET', storyPath(legacyStory))).json();
+  assert.equal(migrated.origin, 'Kongo?');
+  assert.deepEqual(migrated.cultures, ['Fixture Kultur A', 'Fixture Kultur B']);
+  const vocabulary = (await call('GET', '/taxonomy')).json();
+  for (const value of [migrated, initial]) {
+    assert.equal(value.originIds.length, 1);
+    const term = vocabulary.find(term => term.id === value.originIds[0]);
+    assert.equal(term.name, value.origin);
+    assert.equal(term.parentId, null);
+    assert.equal(term.unclassified, true);
+    assert.equal((await call('POST', '/catalog/search', { filter: { origins: [term.id] } })).json().items[0].id, migrated.id);
+  }
+  assert.equal(migrated.cultureIds.length, 2);
+  assert.equal(vocabulary.filter(term => term.standardKey).length, 7);
   assert.deepEqual(initial.attachments.map(item => item.id), legacyPages);
   const order = { ids: [...legacyPages].reverse(), revision: initial.revision };
   await call('PUT', path + '/attachments/order', order, { cookie: other, status: 404 });
@@ -150,7 +169,7 @@ test('Additive Migration erhält Konto und integriert Märchen, Fassungen, Archi
   const second = (await call('POST', storyPath(story) + '/versions', {
     writtenTemplate: true, personalDurationSeconds: 80, title: 'Leere Fixture',
   }, { status: 201 })).json();
-  assert.equal(second.durationSeconds, null);
+  assert.equal(second.durationSeconds, 80);
   const latest = (await call('GET', storyPath(story))).json();
   const update = { story: { ...storyFields.strip().parse(latest), favorite: true }, revision: latest.revision,
     archived: true, preferredVersionId: second.id };
@@ -254,4 +273,152 @@ test('Lesetempo und persönliche Dauer wirken auf die bevorzugte Fassung', async
   await putVersion(story, version, { personalDurationSeconds: 123 });
   assert.equal((await call('GET', storyPath(story))).json().durationSeconds, 123);
   assert.deepEqual((await call('GET', '/reading-preferences', undefined, { cookie: other })).json(), { speed: 130 });
+});
+
+const search = async (filter, options = {}) => (await call('POST', '/catalog/search', {
+  filter, ...options.input,
+}, { cookie: options.cookie })).json();
+const addTerm = async (kind, name, parentId = null, options = {}) =>
+  (await call('POST', '/taxonomy', { kind, name, parentId }, { status: 201, ...options })).json();
+const addCollection = async (name, criteria = null, options = {}) => (await call('POST', '/collections',
+  { name, filter: criteria ? { version: 1, criteria } : null }, { status: 201, ...options })).json();
+const updateStory = async (story, fields) => (await call('PUT', storyPath(story), {
+  story: { ...storyFields.strip().parse(story), ...fields },
+  preferredVersionId: story.preferredVersionId, archived: Boolean(story.archivedAt), revision: story.revision,
+})).json();
+
+test('Katalog kombiniert Herkunftsnachfahren, Tag-Gruppen, Quellen, Dauer und fassungsübergreifende Suche', async () => {
+  const themes = (await call('GET', '/taxonomy')).json().find(term => term.standardKey === 'theme');
+  const motifs = (await call('GET', '/taxonomy')).json().find(term => term.standardKey === 'motif');
+  const europa = await addTerm('origin', 'Fixture Europa');
+  const north = await addTerm('origin', 'Fixture Norden', europa.id);
+  const coast = await addTerm('origin', 'Fixture Küste', north.id);
+  const culture = await addTerm('culture', 'Fixture Kulturkreis');
+  const themeOne = await addTerm('tag', 'Fixture Mut', themes.id);
+  const themeTwo = await addTerm('tag', 'Fixture Heimkehr', themes.id);
+  const motif = await addTerm('tag', 'Fixture Laterne', motifs.id);
+  const book = await insertBook('Fixture Münzarchiv');
+  await call('PUT', '/taxonomy/' + europa.id, { kind: 'origin', name: europa.name, parentId: coast.id, revision: europa.revision }, { status: 409 });
+  const story = (await call('POST', '/stories', {
+    story: { title: 'Fixture Landkarte', aliases: ['Fixture Ährenfeld'], summary: 'Figure aus Pappmaché',
+      tagIds: [themeOne.id], cultureIds: [culture.id], favorite: true, status: 'planned' },
+    version: { content: 'Synthetische Landkartenpassage', personalDurationSeconds: 501 },
+  }, { status: 201 })).json();
+  const otherVersion = (await call('POST', storyPath(story) + '/versions', {
+    title: 'Fixture Variante', content: 'Ein Fährschiff und die Straßenlaternen.',
+    personalDurationSeconds: 920, originIds: [coast.id], tagIds: [motif.id],
+    sources: [{ sourceId: book.id }],
+  }, { status: 201 })).json();
+  const shorter = (await call('POST', '/stories', {
+    story: { title: 'Fixture Kurzlandkarte', originIds: [coast.id], tagIds: [themeTwo.id], status: 'planned' },
+    version: { writtenTemplate: true, personalDurationSeconds: 240 },
+  }, { status: 201 })).json();
+  const unknown = await insertStory('Fixture Landkarte ohne Dauer', { writtenTemplate: true });
+  const combination = { statuses: ['planned', 'repertoire'], origins: [europa.id], tags: [themeOne.id, themeTwo.id], maxDuration: 510 };
+  assert.deepEqual((await search(combination)).items.map(item => item.id), [shorter.id, story.id]);
+  assert.equal((await search({ ...combination, minDuration: 500, favorite: true, cultures: [culture.id],
+    sources: [book.id], tags: [themeOne.id, themeTwo.id, motif.id] })).items[0].id, story.id);
+  assert.equal((await search({ ...combination, themesAll: true })).total, 0);
+  assert.equal((await search({ ...combination, tags: [themeTwo.id, motif.id] })).total, 0);
+  for (const q of ['FÄHRSCHIFF', 'faehrschiff', 'schiff', 'strassenlaterne', 'münzarch', 'ÄHRENFELD',
+    'Pappmaché', 'heimkehr landkarte', 'landkartenpassage Fährschiff']) {
+    assert.equal((await search({ q })).total, 1, q);
+  }
+  for (const q of ['KÜSTE', 'Europa']) assert.equal((await search({ q })).total, 2, q);
+  const found = await search({ q: 'faehr muenzarch', origins: [europa.id] });
+  assert.equal(found.total, 1);
+  assert.deepEqual(found.items[0].matchingVersions, [{ id: otherVersion.id, title: otherVersion.title }]);
+  assert.equal(found.items[0].durationSeconds, 501);
+  assert.deepEqual((await search({ q: 'landkarte', maxDuration: 480, unknownDuration: true, sort: 'duration', descending: true })).items.map(item => item.id),
+    [shorter.id, unknown.id]);
+  assert.equal((await search({ q: 'landkarte', unknownSource: true, minDuration: 500 })).total, 1);
+  assert.equal((await search({ q: 'landkarte' }, { input: { offset: 10 } })).total, 3);
+  assert.equal((await search({ q: 'landkarte' }, { input: { offset: 10 } })).nextOffset, null);
+  const fresh = (await call('GET', storyPath(story))).json();
+  await call('PUT', storyPath(story), { story: storyFields.strip().parse(fresh), preferredVersionId: otherVersion.id,
+    archived: false, revision: fresh.revision });
+  assert.equal((await search({ ...combination, minDuration: 500 })).total, 0);
+  assert.equal((await search({ ...combination, maxDuration: 1000, minDuration: 900 })).items[0].durationSeconds, 920);
+});
+
+test('Schlagwortverwaltung schützt Revisionen und führt Zuordnungen und gespeicherte Filter zusammen', async () => {
+  const group = await addTerm('group', 'Fixture Eigene Gruppe');
+  const source = await addTerm('tag', 'Fixture   Ähre', group.id);
+  await addTerm('tag', 'FIXTURE ÄHRE', group.id, { status: 409 });
+  const target = await addTerm('tag', 'Fixture Ziel', group.id);
+  const revised = (await call('PUT', '/taxonomy/' + target.id, {
+    kind: 'tag', name: 'Fixture Neuer Name', parentId: group.id, revision: target.revision,
+  })).json();
+  const story = (await call('POST', '/stories', {
+    story: { title: 'Fixture Merge', tagIds: [source.id, target.id] },
+    version: { content: 'Fixture Zusammenführung', tagIds: [source.id] },
+  }, { status: 201 })).json();
+  const collection = await addCollection('Fixture Mergevormerkung', { tags: [source.id, target.id] });
+  const merge = targetRevision => call('POST', '/taxonomy/' + source.id + '/merge',
+    { into: target.id, revision: source.revision, targetRevision }, { status: targetRevision === revised.revision ? 204 : 409 });
+  await merge(target.revision);
+  await merge(revised.revision);
+  assert.deepEqual((await call('GET', storyPath(story))).json().tagIds, [target.id]);
+  assert.deepEqual((await call('GET', versionPath(story))).json().tagIds, [target.id]);
+  assert.deepEqual((await call('GET', '/collections')).json().find(item => item.id === collection.id).filter.criteria.tags, [target.id]);
+  assert.equal((await search(undefined, { input: { collectionId: collection.id } })).items[0].id, story.id);
+  assert.equal((await search({ q: 'neuer name' })).items[0].id, story.id);
+  await call('DELETE', '/taxonomy/' + group.id, { revision: group.revision }, { status: 409 });
+  await call('DELETE', '/taxonomy/' + target.id, { revision: revised.revision }, { status: 204 });
+  assert.equal((await search({ tags: [target.id] })).total, 0);
+  await call('DELETE', '/taxonomy/' + group.id, { revision: group.revision }, { status: 204 });
+});
+
+test('Manuelle und dynamische Sammlungen aktualisieren sich ohne Märchenverlust und bleiben mandantengetrennt', async () => {
+  const story = await insertStory('Fixture Sammlungsprobe', { content: 'Synthetischer Sammlungstext' });
+  const first = await addCollection('Fixture Lesestapel');
+  const second = await addCollection('Fixture Vorleseliste');
+  const dynamic = await addCollection('Fixture Vormerkungen', { statuses: ['planned'], collections: [first.id] });
+  const membership = id => '/collections/' + id + '/stories/' + story.id;
+  for (const id of [first.id, first.id, second.id]) await call('PUT', membership(id), { included: true }, { status: 204 });
+  assert.equal((await call('GET', storyPath(story) + '/collections')).json().length, 2);
+  assert.equal((await search({ collections: [first.id, second.id] })).total, 1);
+  assert.equal((await search(undefined, { input: { collectionId: dynamic.id } })).total, 0);
+  await updateStory(story, { status: 'planned' });
+  assert.equal((await search(undefined, { input: { collectionId: dynamic.id } })).items[0].id, story.id);
+  assert.equal((await search({ collections: [dynamic.id] })).total, 1);
+  const renamed = (await call('PUT', '/collections/' + dynamic.id,
+    { name: 'Fixture Repertoire', filter: { version: 1, criteria: { statuses: ['repertoire'] } }, revision: dynamic.revision })).json();
+  assert.equal((await search({ q: 'Sammlungsprobe' }, { input: { collectionId: renamed.id } })).total, 0);
+  await call('PUT', membership(dynamic.id), { included: true }, { status: 400 });
+  const foreign = await addTerm('origin', 'Fixture Fremdland', null, { cookie: other });
+  await call('POST', '/stories', { story: { title: 'Am Rand', originIds: [foreign.id] }, version: { content: 'Fixture' } }, { status: 400 });
+  await addCollection('Fixture Fremdfilter', { origins: [foreign.id] }, { status: 400 });
+  await call('PUT', membership(first.id), { included: true }, { status: 404, cookie: other });
+  await call('POST', '/catalog/search', { collectionId: first.id }, { status: 404, cookie: other });
+  assert.equal((await search({ q: 'Sammlungsprobe', collections: [dynamic.id] }, { cookie: other })).total, 0);
+  assert.equal((await call('GET', '/taxonomy', undefined, { cookie: other })).json().some(term => term.name === 'Fixture Küste'), false);
+  await call('DELETE', '/collections/' + first.id, { revision: first.revision }, { status: 204 });
+  assert.deepEqual((await call('GET', storyPath(story) + '/collections')).json(), [{ id: second.id }]);
+  assert.equal((await call('GET', storyPath(story))).json().title, story.title);
+});
+
+test('Katalog zählt alle Treffer und sortiert über Seitengrenzen stabil', async () => {
+  await pool.query(`WITH records AS (
+    SELECT 'Fixture Seitenprobe ' || lpad(n::text, 2, '0') AS title,
+      gen_random_uuid() AS story_id,gen_random_uuid() AS version_id,m.library_id
+    FROM memberships m JOIN users u ON u.id=m.user_id CROSS JOIN generate_series(1,55) n
+    WHERE u.login=$1
+  ), inserted AS (
+    INSERT INTO stories (library_id,id,title,aliases,summary,origin,cultures,status,favorite,preferred_version_id)
+    SELECT library_id,story_id,title,'{}','','','{}','collected',false,version_id FROM records
+    RETURNING library_id,id,preferred_version_id
+  )
+  INSERT INTO versions (library_id,id,story_id,title,content,plain_text,language,translator,adapter,origin,written_template,word_count)
+  SELECT library_id,preferred_version_id,id,'','Fixture','Fixture','','','','',false,1 FROM inserted`, [owner.login]);
+  const filter = { q: 'Seitenprobe', sort: 'title', descending: true };
+  const first = await search(filter);
+  assert.equal(first.total, 55);
+  assert.equal(first.items.length, 50);
+  assert.equal(first.nextOffset, 50);
+  const second = await search(filter, { input: { offset: first.nextOffset } });
+  assert.equal(second.total, 55);
+  assert.equal(second.nextOffset, null);
+  assert.deepEqual([...first.items, ...second.items].map(item => item.title),
+    Array.from({ length: 55 }, (_, index) => 'Fixture Seitenprobe ' + String(55 - index).padStart(2, '0')));
 });

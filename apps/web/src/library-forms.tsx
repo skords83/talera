@@ -2,6 +2,7 @@ import { lazy, Suspense, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { storyFields, sourceFields, versionFields } from '@talera/domain';
 import type { Attachment, Citation, Source, SourceFields, StoryFields, VersionFields } from '@talera/domain';
+import { Classification } from './organization-controls.js';
 import { api, attachmentUrl } from './library-api.js';
 import { ArrowDown, ArrowUp, Plus, Star, Upload, X } from 'lucide-react';
 import { libraryText as t, strings } from './strings.js';
@@ -80,10 +81,7 @@ export function StoryInput({ value, change }: { value: StoryFields; change: (val
       <Fields value={value} onChange={change} fields={[{ key: 'summary', label: t.summary, type: 'long' }]} />
     </FormSection>
     <FormSection id="einordnung" title={t.classification}>
-      <div className="fields">
-        <Fields value={value} onChange={change} fields={[{ key: 'origin', label: t.origin }]} />
-        <Entries label={t.cultures} value={value.cultures} change={cultures => change({ ...value, cultures })} />
-      </div>
+      <Classification value={value} change={change} />
     </FormSection>
   </>;
 }
@@ -134,7 +132,6 @@ export function VersionInput({ value, change, sources, speed, disabled }: {
         <Fields value={value} onChange={change} fields={[
           { key: 'title', label: t.version + ' · ' + t.title }, { key: 'language', label: t.language },
           { key: 'translator', label: t.translator }, { key: 'adapter', label: t.adapter },
-          { key: 'origin', label: t.origin },
         ]} />
         <fieldset className="duration-field">
           <legend>{t.duration}</legend>
@@ -144,6 +141,7 @@ export function VersionInput({ value, change, sources, speed, disabled }: {
             onChange={event => setDuration(minutes * 60 + Math.max(0, Math.min(59, Math.trunc(event.target.valueAsNumber || 0))))} /></label>
         </fieldset>
       </div>
+      <Classification value={value} change={change} />
       <Citations value={value.sources} change={sources => change({ ...value, sources })} sources={sources} />
       <label className="check"><input type="checkbox" checked={value.writtenTemplate}
         onChange={e => change({ ...value, writtenTemplate: e.target.checked })} />{t.writtenTemplate}</label>

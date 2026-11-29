@@ -30,3 +30,6 @@ JSON-Schemas mit klaren Pflichtfeldern, Grenzen und strukturierten Ergebnissen; 
 5. Originalbilder bei Bedarf separat über authentifizierten Talera-Upload hinzufügen. Direkte Dateiübertragung erst nach bestätigter Client-Unterstützung; keine öffentlichen Upload-URLs.
 
 Import nur für Material, das der Nutzer berechtigt verarbeiten darf. Keine externe KI-Anbindung zwingend erforderlich. MCP-Integrationstests für fehlende Scopes, Mandantentrennung, Konflikte, Idempotenz und ungültige Eingaben.
+
+
+Phase 3 stellt validierte Katalog- und Sammlungsfilter, stabile Einordnungs-IDs und gemeinsam nutzbare Bibliotheksoperationen bereit. In Phase 4 kann der Adapter diese Basis für `search_stories`, `list_tags` und `list_collections` verwenden. Details zum Suchvertrag und zu den Migrationen stehen in der [Phase-3-Dokumentation](docs/phase-3.md).

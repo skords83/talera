@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { attachmentOrder, id, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
+import { attachmentOrder, catalogFilter, collectionInput, id, termInput, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
 import type { Actor } from '@talera/domain';
 import { sessionActor, sessionToken } from './auth.js';
 import { LibraryError, withLibrary } from './library.js';
@@ -83,6 +83,62 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
   const sources = '/sources';
   const source = sources + '/:sourceId';
   const attachment = '/attachments/:attachmentId';
+
+  const resourceId = z.object({ id });
+  const membershipParams = z.object({ id, storyId: id });
+  const catalogInput = z.strictObject({
+    offset: paging, archived: z.boolean().default(false), filter: catalogFilter.optional(), collectionId: id.optional(),
+  });
+
+  const catalogJson = { bodyLimit: 32_000 };
+  app.get('/catalog/options', request => run(request, false, async service => ({
+    terms: await service.organization.terms(), collections: await service.organization.collections(),
+    sources: await service.organization.sourceChoices(),
+  })));
+  app.post('/catalog/search', catalogJson, async request => {
+    const { archived, offset, filter, collectionId } = parse(catalogInput, request.body);
+    return run(request, false, service => service.catalog(archived, offset, filter, collectionId));
+  });
+  const terms = '/taxonomy';
+  app.get(terms, request => run(request, false, service => service.organization.terms()));
+  app.post(terms, async (request, reply) => reply.code(201).send(await run(request, true, service =>
+    service.organization.saveTerm(parse(termInput, request.body)))));
+  app.put(terms + '/:id', request => run(request, true, service =>
+    service.organization.saveTerm(parse(termInput, request.body), parse(resourceId, request.params).id)));
+  app.delete(terms + '/:id', async (request, reply) => {
+    await run(request, true, service => service.organization.deleteTerm(parse(resourceId, request.params).id,
+      parse(deleteInput, request.body).revision));
+    return reply.code(204).send();
+  });
+  app.post(terms + '/:id/merge', async (request, reply) => {
+    const input = parse(z.strictObject({ into: id, revision, targetRevision: revision }), request.body);
+    await run(request, true, service => service.organization.mergeTags(parse(resourceId, request.params).id,
+      input.into, input.revision, input.targetRevision));
+    return reply.code(204).send();
+  });
+
+  const collections = '/collections';
+  app.get(collections, request => run(request, false, service => service.organization.collections()));
+  app.post(collections, catalogJson, async (request, reply) => reply.code(201).send(await run(request, true, service =>
+    service.organization.saveCollection(parse(collectionInput, request.body)))));
+  app.put(collections + '/:id', catalogJson, request => run(request, true, service =>
+    service.organization.saveCollection(parse(collectionInput, request.body), parse(resourceId, request.params).id)));
+  app.delete(collections + '/:id', async (request, reply) => {
+    await run(request, true, service => service.organization.deleteCollection(parse(resourceId, request.params).id,
+      parse(deleteInput, request.body).revision));
+    return reply.code(204).send();
+  });
+  app.get(story + '/collections', request => run(request, false, async service => {
+    const { storyId } = parse(storyParams, request.params);
+    await service.story(storyId);
+    return service.organization.storyCollections(storyId);
+  }));
+  app.put(collections + '/:id/stories/:storyId', async (request, reply) => {
+    const { id, storyId } = parse(membershipParams, request.params);
+    const { included } = parse(z.strictObject({ included: z.boolean() }), request.body);
+    await run(request, true, service => service.organization.setMembership(id, storyId, included));
+    return reply.code(204).send();
+  });
 
   app.get(stories, async request => {
     const query = parse(storyQuery, request.query);

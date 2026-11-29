@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { defaultReadingSpeed, storyFields, sourceFields, versionFields } from '@talera/domain';
-import type { Library, Source, SourceDetail, Story, StorySummary, Version } from '@talera/domain';
+import { catalogFilter, defaultReadingSpeed, storyFields, sourceFields, versionFields } from '@talera/domain';
+import type { CatalogFilter, Collection, Library, Source, SourceDetail, Story, StorySummary, Version } from '@talera/domain';
 import { allSources, api, attachmentUrl, useRemote } from './library-api.js';
 import type { Page } from './library-api.js';
 import { emptySource, emptyStory, emptyVersion, Favorite, Images, names, SaveForm, SourceInput, StoryInput, VersionInput } from './library-forms.js';
-import { libraryText as t, strings } from './strings.js';
+import { libraryText as t, organizationText as o, strings } from './strings.js';
+import { ActiveFilters, ClassificationText, emptyFilter, Filters, SortControls, useFilterOptions } from './organization-controls.js';
+import type { FilterOptions } from './organization-controls.js';
+import { CollectionsView, StoryCollections, TaxonomyView } from './organization-views.js';
 
-import { Archive, BookOpen, BookOpenText, LibraryBig, ChevronLeft, ChevronRight, Ellipsis, FileText,
-  LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, Star, UserRound, X } from 'lucide-react';
+import { Archive, Bookmark, BookOpen, BookOpenCheck, BookOpenText, Layers, LibraryBig, ChevronLeft, ChevronRight, Ellipsis, FileText,
+  LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, SlidersHorizontal, Star, Tags, Globe, Users, Folder, UserRound, X } from 'lucide-react';
 import { Material } from './material.js';
 
 const storyPath = (id: string) => '/stories/' + id;
@@ -41,10 +44,12 @@ function Remote<T>({ result, children }: { result: ReturnType<typeof useRemote<T
   return children(result.data);
 }
 
-function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: {
+function Catalog<T extends { id: string }>({ endpoint, layout, empty, render, input, count }: {
   endpoint: string; layout: string; empty: ReactNode; render: (item: T) => ReactNode;
+  input?: object; count?: (total: number) => string;
 }) {
-  const first = useRemote<Page<T>>(endpoint);
+  type Result = Page<T> & { total?: number };
+  const first = useRemote<Result>(endpoint, input ? JSON.stringify(input) : undefined);
   const [extra, setExtra] = useState<Page<T>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,7 +57,9 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: 
     setBusy(true);
     setError('');
     try {
-      const next = await api<Page<T>>(endpoint + (endpoint.includes('?') ? '&' : '?') + 'offset=' + offset);
+      const next = input
+        ? await api<Result>(endpoint, 'POST', { ...input, offset })
+        : await api<Result>(endpoint + (endpoint.includes('?') ? '&' : '?') + 'offset=' + offset);
       setExtra({ items: [...extra?.items ?? [], ...next.items], nextOffset: next.nextOffset });
     } catch {
       setError(t.loadError);
@@ -64,6 +71,7 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: 
     const items = [...page.items, ...extra?.items ?? []];
     const next = (extra ?? page).nextOffset;
     return <>
+      {count && page.total !== undefined && <p className="result-count" role="status">{count(page.total)}</p>}
       {!items.length ? <div className="empty">{empty}</div> : <ul className={'catalog ' + layout}>
         {items.map(item => <li key={item.id}>{render(item)}</li>)}
       </ul>}
@@ -73,27 +81,113 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: 
   }}</Remote>;
 }
 
-function Stories({ archived }: { archived: boolean }) {
+function Stories({ archived, status, favorite, collectionId }: {
+  archived: boolean; status?: StorySummary['status']; favorite?: boolean; collectionId?: string;
+}) {
+  const result = useFilterOptions();
+  return <Remote result={result}>{options => {
+    const collection = options.collections.find(item => item.id === collectionId);
+    return collectionId && !collection ? <p role="alert">{t.loadError}</p>
+      : <StoryResults archived={archived} status={status} favorite={favorite} collection={collection} options={options} />;
+  }}</Remote>;
+}
+
+function StoryResults({ archived, status, favorite, collection, options }: {
+  archived: boolean; status?: StorySummary['status']; favorite?: boolean; collection?: Collection; options: FilterOptions;
+}) {
   const [layout, setLayout] = useLayout('talera-layout');
-  return <>
-    <div className="section-head page-head"><h2>{archived ? t.archive : t.all}</h2>
-      <div className="actions">
-        <LayoutSwitch layout={layout} setLayout={setLayout} />
-        {!archived && <CreateLink to="/new-story">{t.newStory}</CreateLink>}
+  const [filter, setFilter] = useState<CatalogFilter>(() => ({
+    ...emptyFilter, sort: collection?.filter?.criteria.sort ?? 'title', descending: collection?.filter?.criteria.descending ?? false,
+  }));
+  const [query, setQuery] = useState('');
+  const [wideOpen, setWideOpen] = useState(localStorage.getItem('talera-filters') !== 'collapsed');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setFilter(previous => ({ ...previous, q: query })), 220);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  function change(next: CatalogFilter) {
+    if (next.q !== filter.q) setQuery(next.q);
+    setFilter(next);
+  }
+  const criteria = catalogFilter.safeParse({
+    ...filter, statuses: status ? [status] : filter.statuses, favorite: favorite || filter.favorite,
+  });
+  const input = { archived, filter: criteria.data, collectionId: collection?.id };
+  const filtered = Boolean(filter.q || filter.statuses.length || filter.favorite || filter.origins.length || filter.cultures.length ||
+    filter.tags.length || filter.sources.length || filter.unknownSource || filter.collections.length || filter.unknownDuration ||
+    filter.minDuration !== undefined || filter.maxDuration !== undefined);
+  const termNames = new Map(options.terms.map(term => [term.id, term.name]));
+  const controls = <Filters filter={filter} change={change} options={options} fixedStatus={Boolean(status)} fixedFavorite={favorite} />;
+  return <div className={'story-workspace' + (wideOpen ? ' filters-expanded' : '')}>
+    {wideOpen && <aside className="catalog-filters" aria-label={o.filters}>
+      <div className="section-head"><h3>{o.filters}</h3>
+        <button type="button" className="quiet icon-button" aria-label={o.hideFilters} onClick={() => {
+          setWideOpen(false);
+          localStorage.setItem('talera-filters', 'collapsed');
+          requestAnimationFrame(() => document.getElementById('show-catalog-filters')?.focus());
+        }}><ChevronLeft aria-hidden="true" /></button>
       </div>
-    </div>
-    <Catalog<StorySummary> endpoint={'/stories?archived=' + archived} layout={layout + ' story-catalog'} empty={<>
-      <BookOpen aria-hidden="true" /><h3>{t.onlyTitle}</h3>
-      <p>{archived ? t.archiveEmpty : t.storyEmpty}</p>
-    </>} render={story => <>
-      <div className="card-kicker"><span className="status-chip">{t.statusNames[story.status]}</span>
-        {story.favorite && <Star className="star-mark" role="img" aria-label={t.favorite} />}</div>
-      <h3><Link to={storyPath(story.id)}>{story.title}</Link></h3>
-      {(story.origin || story.cultures.length > 0) && <p className="metadata">{[story.origin, ...story.cultures].filter(Boolean).join(' · ')}</p>}
-      {story.summary && <p className="excerpt">{story.summary}</p>}
-      <p className="metadata card-footer">{story.versionCount} {story.versionCount === 1 ? t.version : t.versions}{story.durationSeconds !== null && ' · ' + t.minutes(story.durationSeconds)}</p>
-    </>} />
-  </>;
+      {controls}
+    </aside>}
+    <dialog className="filter-dialog" ref={dialog} aria-label={o.filters} onClose={() => setDialogOpen(false)}
+      onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+      <div className="filter-dialog-body">
+        <div className="section-head"><h3>{o.filters}</h3>
+          <button type="button" className="quiet icon-button" aria-label={t.close} onClick={() => dialog.current?.close()}><X aria-hidden="true" /></button>
+        </div>
+        {dialogOpen && controls}
+      </div>
+    </dialog>
+    <section className="story-results">
+      <div className="section-head page-head"><h2>{collection?.name ?? (archived ? t.archive : status ? t.statusNames[status] : favorite ? o.favorites : t.all)}</h2>
+        <div className="actions">
+          <LayoutSwitch layout={layout} setLayout={setLayout} />
+          {collection ? <Link className="button quiet" to={'/collections/' + collection.id + '/edit'}>{o.editCollection}</Link>
+            : !archived && <CreateLink to="/new-story">{t.newStory}</CreateLink>}
+        </div>
+      </div>
+      <div className="catalog-toolbar">
+        <label>{o.search}<input type="search" placeholder={o.searchPlaceholder} value={query} maxLength={160}
+          onChange={event => setQuery(event.target.value)} /></label>
+        <div className="actions">
+          {!wideOpen && <button type="button" id="show-catalog-filters" className="desktop-filter-toggle"
+            onClick={() => {
+              setWideOpen(true);
+              localStorage.setItem('talera-filters', 'expanded');
+              requestAnimationFrame(() => document.querySelector<HTMLElement>('.catalog-filters button')?.focus());
+            }}><SlidersHorizontal aria-hidden="true" />{o.openFilters}</button>}
+          <button type="button" className="mobile-filter-toggle" aria-haspopup="dialog" onClick={() => {
+            setDialogOpen(true);
+            dialog.current?.showModal();
+          }}><SlidersHorizontal aria-hidden="true" />{o.filters}</button>
+          <SortControls filter={filter} change={change} />
+        </div>
+      </div>
+      <ActiveFilters filter={filter} change={change} options={options} />
+      {criteria.success ? <Catalog<StorySummary> key={JSON.stringify(input)} endpoint="/catalog/search" input={input}
+        count={o.results} layout={layout + ' story-catalog'} empty={<>
+          <BookOpen aria-hidden="true" /><h3>{t.onlyTitle}</h3>
+          <p>{filtered ? o.filterEmpty : archived ? t.archiveEmpty : collection ? o.empty : t.storyEmpty}</p>
+        </>} render={story => {
+          const ids = [...story.originIds ?? [], ...story.cultureIds ?? [], ...story.tagIds ?? []];
+          const descriptions = ids.flatMap(id => termNames.get(id) ?? []);
+          const description = descriptions.slice(0, 4).join(' · ') + (descriptions.length > 4 ? ' · ' + o.additionalTerms(descriptions.length - 4) : '');
+          return <>
+            <div className="card-kicker"><span className="status-chip">{t.statusNames[story.status]}</span>
+              {story.favorite && <Star className="star-mark" role="img" aria-label={t.favorite} />}</div>
+            <h3><Link to={storyPath(story.id)}>{story.title}</Link></h3>
+            {description && <p className="metadata">{description}</p>}
+            {story.summary && <p className="excerpt">{story.summary}</p>}
+            {story.matchingVersions?.length ? <ul className="match-versions" aria-label={o.match}>{story.matchingVersions.map(version =>
+              <li key={version.id}><Link to={versionPath(story.id, version.id)}>{o.match + ' · ' + (version.title || o.untitled)}</Link></li>)}</ul> : null}
+            <p className="metadata card-footer">{story.versionCount} {story.versionCount === 1 ? t.version : t.versions}
+              {story.durationSeconds !== null && ' · ' + t.minutes(story.durationSeconds)}</p>
+          </>;
+        }} /> : <p role="alert">{t.errors.INVALID_INPUT}</p>}
+    </section>
+  </div>;
 }
 
 function BookCover({ source }: { source: Source }) {
@@ -200,9 +294,10 @@ function StoryDetail({ initial, selected, guard }: { initial: Story; selected?: 
       <div className="title-row"><h2>{story.title}</h2>
         <Favorite active={story.favorite} disabled={disabled} change={() => void action.run(() => update(story.preferredVersionId, Boolean(story.archivedAt), !story.favorite))} />
       </div>
-      <p className="metadata">{[story.origin, ...story.cultures, summary && t.words(summary.wordCount),
+      <p className="metadata">{[summary && t.words(summary.wordCount),
         summary?.durationSeconds != null && t.minutes(summary.durationSeconds),
         story.versionCount + ' ' + (story.versionCount === 1 ? t.version : t.versions)].filter(Boolean).join(' · ')}</p>
+      <ClassificationText value={story} />
       {story.aliases.length > 0 && <p className="metadata">{story.aliases.join(' · ')}</p>}
       {story.summary && <p className="story-summary">{story.summary}</p>}
       <div className="actions">
@@ -226,6 +321,7 @@ function StoryDetail({ initial, selected, guard }: { initial: Story; selected?: 
       </div>
     </section>
     {action.error}
+    <StoryCollections storyId={story.id} />
     <section className="version-index" aria-label={t.versions}>
       <div className="section-head"><h3>{t.versions}</h3><Link to={path + '/new-version'}>{t.newVersion}</Link></div>
       <ul className="version-links">
@@ -256,8 +352,9 @@ function VersionDetail({ story, id, preferred, makePreferred, disabled, onFileBu
           {!preferred && <button className="quiet" disabled={disabled} onClick={makePreferred}>{t.makePreferred}</button>}
         </div>
       </div>
-      <p className="metadata">{[version.language, version.origin, version.translator && t.translator + ' · ' + version.translator,
+      <p className="metadata">{[version.language, version.translator && t.translator + ' · ' + version.translator,
         version.adapter && t.adapter + ' · ' + version.adapter].filter(Boolean).join(' · ')}</p>
+      <ClassificationText value={version} />
       <div className="manuscript">
         <div>
           <section className="citation-panel" aria-label={t.citations}><h4>{t.citations}</h4>
@@ -573,11 +670,26 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   else if (section === 'new-book' || section === 'new-source') view = <SourceForm book={section === 'new-book'} guard={guard} />;
   else if (section === 'settings') view = <Settings theme={theme} change={setTheme} onSpeed={setChosenSpeed} />;
   else if (section === 'books' || section === 'sources') view = <Sources books={section === 'books'} />;
-  else view = <Stories archived={section === 'archive'} />;
+  else if (section === 'taxonomy') view = <TaxonomyView kind={id === 'origin' || id === 'culture' || id === 'group' ? id : 'tag'} />;
+  else if (section === 'collections' && (!id || id === 'new' || sub === 'edit'))
+    view = <CollectionsView id={sub === 'edit' ? id : undefined} create={id === 'new'} guard={guard} />;
+  else view = <Stories archived={section === 'archive'} favorite={section === 'favorites'}
+    status={section === 'collected' || section === 'planned' || section === 'repertoire' ? section : undefined}
+    collectionId={section === 'collections' ? id : undefined} />;
   const groups = [
     { label: t.library, links: [
       ['/', t.all, BookOpenText, route === '/' || section === 'stories' || section === 'new-story'],
+      ['/favorites', o.favorites, Star, section === 'favorites'],
+      ['/collected', t.statusNames.collected, Layers, section === 'collected'],
+      ['/planned', t.statusNames.planned, Bookmark, section === 'planned'],
+      ['/repertoire', t.statusNames.repertoire, BookOpenCheck, section === 'repertoire'],
+      ['/collections', o.collections, Folder, section === 'collections'],
       ['/archive', t.archive, Archive, section === 'archive'],
+    ] as const },
+    { label: o.organization, links: [
+      ['/taxonomy/tag', o.tags, Tags, section === 'taxonomy' && (id === 'tag' || id === 'group')],
+      ['/taxonomy/origin', o.origins, Globe, section === 'taxonomy' && id === 'origin'],
+      ['/taxonomy/culture', o.cultures, Users, section === 'taxonomy' && id === 'culture'],
     ] as const },
     { label: t.sourcesGroup, links: [
       ['/books', t.books, LibraryBig, inBooks],
@@ -605,7 +717,8 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   const back = section === 'stories' && id ? sub === 'versions' && nestedId && mode === 'edit'
     ? versionPath(id, nestedId) : sub ? storyPath(id) : '/'
     : section === 'sources' && id ? sub === 'edit' ? sourcePath(id) : inBooks ? '/books' : '/sources'
-    : section === 'new-book' ? '/books' : section === 'new-source' ? '/sources' : '/';
+    : section === 'new-book' ? '/books' : section === 'new-source' ? '/sources'
+    : section === 'collections' ? (sub === 'edit' ? '/collections/' + id : '/collections') : '/';
   return <div className="library-shell" data-collapsed={collapsed}>
     <aside className="sidebar">
       <div className="sidebar-brand">
@@ -634,7 +747,7 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
     <main className="library-content" key={path} tabIndex={-1}>
       <div className="workspace-head">
         <h1><UserRound aria-hidden="true" />{library.name}</h1>
-        {!['/', '/archive', '/books', '/sources', '/settings'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
+        {!['/', '/archive', '/books', '/sources', '/settings', '/favorites', '/collected', '/planned', '/repertoire', '/collections'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
       </div>
       {view}
     </main>

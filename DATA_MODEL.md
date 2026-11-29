@@ -45,3 +45,14 @@ UUIDs, UTC timestamps, library_id auf allen fachlichen Tabellen. Mandantenüberg
 Ein zunächst aufgeschobener Fremdschlüssel verbindet das Märchen mit seiner bevorzugten Fassung über Bibliothek, Märchen und Fassung. Dadurch kann die erste Fassung gemeinsam mit dem Märchen angelegt werden. Die letzte Fassung lässt sich nur gemeinsam mit ihrem Märchen löschen. Zitate können eine explizit unbekannte Quelle verwenden. Ohne Zitat gilt die Quelle als unbekannt. Zitate speichern Seitenangaben und optionale Details.
 
 Ein Anhang gehört genau einer Fassung oder als Cover genau einem Buch. Original, sichere Vorschau und SHA-256 leben im selben Datensatz. Fremdschlüssel entfernen Anhänge gemeinsam mit ihrem Eigentümer. Verknüpfte Quellen bleiben bei Löschversuchen erhalten. Fassungen speichern die bearbeitbare Textsyntax, abgeleiteten Klartext und Wortzahl. Die Dauer bleibt bei fehlendem Text unbekannt.
+
+
+## Implementierung in Phase 3
+
+`004-organization.sql` ergänzt `taxonomy`, `story_terms`, `version_terms`, `collections` und `collection_stories`. `taxonomy` speichert Schlagwortgruppen, Schlagwörter, geografische Orte und Kulturkreise mit getrenntem Typ. Schlagwörter können optional einer Gruppe angehören. Geografische Orte können beliebig tiefe Hierarchien bilden. Zusammengesetzte Fremdschlüssel binden Eltern, Zuordnungen und Sammlungseinträge an dieselbe Bibliothek. Der Schreibdienst verhindert geografische Zyklen unter der bestehenden Bibliothekssperre.
+
+Namen sind pro Bibliothek, Typ und Elternknoten nach kanonischer Unicode-Normalisierung, Groß-/Kleinschreibung und Leerraum eindeutig. Sieben Standardgruppen erhalten feste semantische Schlüssel. Der Schlüssel `theme` ermöglicht die UND-Verknüpfung unabhängig vom sichtbaren Namen. Eine Zusammenführung ersetzt Referenzen auf Märchen-, Fassungs- und Sammlungsebene atomar.
+
+Die Migration behält die bisherigen Spalten mit Originalangaben. Sie verknüpft Kulturkreise und übernimmt geografische Angaben von Märchen und Fassungen jeweils als ungeprüfte Wurzeleinträge. Vorhandene Texte, Revisionen, Daten, Quellen und Originaldateien bleiben erhalten. Neue Zuordnungen verwenden IDs und können auf Märchen- und Fassungsebene gesetzt werden.
+
+Bei manuellen Sammlungen bestimmt die Zuordnungstabelle die Mitgliedschaft. Bei dynamischen Sammlungen enthält `collections.filter` die versionierten Kriterien und die Sortierung. Das Löschen einer Sammlung entfernt ihre Zuordnungen. Die Definition der Dauer verwendet den Messwert oder die Schätzung aus der bevorzugten Fassung. Sind beide unbekannt, ist die Dauer `NULL`.

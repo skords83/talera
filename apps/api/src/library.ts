@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { defaultReadingSpeed, plainText, wordCount } from '@talera/domain';
+import { catalogFilter, defaultReadingSpeed, plainText, wordCount } from '@talera/domain';
 import type { Actor, Attachment, Citation, Source, SourceDetail, SourceFields, Story, StoryFields, StorySummary, Version, VersionFields, VersionSummary } from '@talera/domain';
 import { transaction } from './database.js';
+import { catalogQuery, OrganizationService, parseSavedFilter, termIds } from './organization.js';
+import type { CatalogFilter } from '@talera/domain';
 
 export class LibraryError extends Error {
   constructor(readonly statusCode: number, readonly code: string) {
@@ -19,14 +21,14 @@ export function expectRevision(actual: number, expected: number) {
   if (actual !== expected) throw new LibraryError(409, 'REVISION_CONFLICT');
 }
 
-const duration = `CASE WHEN v.word_count > 0 THEN coalesce(v.personal_duration_seconds,
-  round(v.word_count * 60.0 / coalesce(p.reading_speed, ${defaultReadingSpeed}))::int) END`;
+const duration = `coalesce(v.personal_duration_seconds, CASE WHEN v.word_count > 0 THEN
+  round(v.word_count * 60.0 / coalesce(p.reading_speed, ${defaultReadingSpeed}))::int END)`;
 const preferenceJoin = 'LEFT JOIN library_reading_preferences p ON p.library_id = v.library_id';
 const versionSummary = `v.id, v.title, v.revision, v.word_count AS "wordCount", ${duration} AS "durationSeconds"`;
 const storySummary = `s.id, s.title, s.aliases, s.summary, s.origin, s.cultures, s.status, s.favorite,
   s.preferred_version_id AS "preferredVersionId", s.archived_at AS "archivedAt", s.revision,
   (SELECT count(*)::int FROM versions i WHERE i.library_id = s.library_id AND i.story_id = s.id) AS "versionCount",
-  ${duration} AS "durationSeconds"`;
+  ${duration} AS "durationSeconds", ${termIds('story', 's')}`;
 const storyJoins = `JOIN versions v ON v.library_id = s.library_id AND v.id = s.preferred_version_id ${preferenceJoin}`;
 const attachmentFields = 'id, original_name AS name, size, mime';
 const sourceSummary = `s.id, s.type, s.title, s.author, s.editor, s.collector, s.publisher, s.isbn, s.year,
@@ -52,6 +54,8 @@ export function withLibrary<T>(pool: Pool, actor: Actor, write: boolean, run: (l
 }
 
 class LibraryService {
+  readonly organization = new OrganizationService((sql, ...values) => this.rows(sql, ...values));
+
   constructor(private readonly db: PoolClient, private readonly libraryId: string) {}
 
   async rows<T extends object>(sql: string, ...values: unknown[]) {
@@ -62,6 +66,44 @@ class LibraryService {
     return this.rows<StorySummary>(`SELECT ${storySummary} FROM stories s ${storyJoins}
       WHERE s.library_id = $1 AND (s.archived_at IS NOT NULL) = $2 ORDER BY lower(s.title), s.id LIMIT 51 OFFSET $3`,
     archived, offset);
+  }
+
+  async catalog(archived: boolean, offset: number, input: CatalogFilter | undefined, collectionId?: string) {
+    const selected = collectionId ? await this.organization.collection(collectionId) : undefined;
+    const filter = input ?? catalogFilter.parse({});
+    const sort = !input && selected?.filter ? parseSavedFilter(selected.filter) : filter;
+    const collections = filter.collections.length ? await this.organization.collections() : [];
+    const query = catalogQuery(filter, selected, collections, duration, sort);
+    const order = `sort_value ${query.direction} NULLS LAST, id`;
+    const [page] = await this.rows<{ items: StorySummary[]; total: number }>(`
+      WITH RECURSIVE ${[...query.ctes, `matched AS MATERIALIZED (
+        SELECT s.id, ${query.sortValue} AS sort_value
+        FROM stories s ${storyJoins}
+        WHERE s.library_id=$1 AND (s.archived_at IS NOT NULL)=$2 AND ${query.condition}
+      )`].join(',')}
+      SELECT (SELECT count(*)::int FROM matched) AS total, coalesce((
+        SELECT jsonb_agg(to_jsonb(details)-'sort_value' ORDER BY ${order}) FROM (
+          SELECT ${storySummary}, ${query.matchingVersions} AS "matchingVersions", m.sort_value
+          FROM (SELECT id,sort_value FROM matched ORDER BY ${order} LIMIT 50 OFFSET $3) m
+          JOIN stories s ON s.library_id=$1 AND s.id=m.id ${storyJoins}
+        ) details
+      ),'[]'::jsonb) AS items`, archived, offset, ...query.values);
+    return { ...page, nextOffset: offset + page.items.length < page.total ? offset + page.items.length : null };
+  }
+
+  private async classifyStory(id: string, fields: StoryFields, previous?: Story) {
+    await this.organization.linkTerms('story', id, 'origin', fields.originIds,
+      previous?.origin !== fields.origin ? [fields.origin] : undefined);
+    await this.organization.linkTerms('story', id, 'culture', fields.cultureIds,
+      JSON.stringify(previous?.cultures) !== JSON.stringify(fields.cultures) ? fields.cultures : undefined);
+    await this.organization.linkTerms('story', id, 'tag', fields.tagIds);
+  }
+
+  private async classifyVersion(id: string, fields: VersionFields, previous?: Version) {
+    await this.organization.linkTerms('version', id, 'origin', fields.originIds,
+      previous?.origin !== fields.origin ? [fields.origin] : undefined);
+    await this.organization.linkTerms('version', id, 'culture', fields.cultureIds);
+    await this.organization.linkTerms('version', id, 'tag', fields.tagIds);
   }
 
   async story(id: string): Promise<Story> {
@@ -79,6 +121,7 @@ class LibraryService {
       (library_id, id, title, aliases, summary, origin, cultures, status, favorite, preferred_version_id)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, fields.title, fields.aliases,
     fields.summary, fields.origin, fields.cultures, fields.status, fields.favorite, versionId);
+    await this.classifyStory(id, fields);
     await this.insertVersion(id, version, versionId);
     return this.story(id);
   }
@@ -91,6 +134,7 @@ class LibraryService {
       favorite=$9, preferred_version_id=$10, archived_at=CASE WHEN $11 THEN coalesce(archived_at, now()) END,
       revision=revision+1, updated_at=now() WHERE library_id=$1 AND id=$2`, id, fields.title, fields.aliases, fields.summary,
     fields.origin, fields.cultures, fields.status, fields.favorite, preferred, archived);
+    await this.classifyStory(id, fields, story);
     return this.story(id);
   }
 
@@ -102,7 +146,7 @@ class LibraryService {
   async version(storyId: string, id: string): Promise<Version> {
     const [version] = await this.rows<Omit<Version, 'sources' | 'attachments' | 'content'> & { content: string; richContent: boolean }>(`SELECT ${versionSummary},
       v.content, v.rich_content AS "richContent", v.origin, v.language, v.translator, v.adapter, v.written_template AS "writtenTemplate",
-      v.personal_duration_seconds AS "personalDurationSeconds"
+      v.personal_duration_seconds AS "personalDurationSeconds", ${termIds('version', 'v')}
       FROM versions v ${preferenceJoin} WHERE v.library_id=$1 AND v.story_id=$2 AND v.id=$3`, storyId, id);
     const { richContent, content, ...fields } = required(version);
     return {
@@ -151,6 +195,7 @@ class LibraryService {
     fields.language, fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words,
     fields.personalDurationSeconds, typeof fields.content !== 'string');
     await this.replaceCitations(id, fields.sources);
+    await this.classifyVersion(id, fields);
   }
 
   private async bumpStory(id: string) {
@@ -158,13 +203,15 @@ class LibraryService {
   }
 
   async updateVersion(storyId: string, id: string, fields: VersionFields, revision: number) {
-    expectRevision((await this.version(storyId, id)).revision, revision);
+    const previous = await this.version(storyId, id);
+    expectRevision(previous.revision, revision);
     const { text, words } = await this.versionText(fields);
     await this.rows(`UPDATE versions SET title=$3, content=$4, plain_text=$5, language=$6, translator=$7, adapter=$8,
       origin=$9, written_template=$10, word_count=$11, personal_duration_seconds=$12, rich_content=$13, revision=revision+1, updated_at=now()
       WHERE library_id=$1 AND id=$2`, id, fields.title, typeof fields.content === 'string' ? fields.content : JSON.stringify(fields.content), text, fields.language,
     fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words, fields.personalDurationSeconds, typeof fields.content !== 'string');
     await this.replaceCitations(id, fields.sources);
+    await this.classifyVersion(id, fields, previous);
     await this.bumpStory(storyId);
     return this.version(storyId, id);
   }

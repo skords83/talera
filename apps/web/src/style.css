@@ -313,3 +313,57 @@ input::file-selector-button { border: 1px solid var(--border); border-radius: .3
   .book-catalog.cards > li { padding: .65rem; }
   .book-catalog.cards h3 { font-size: 1.08rem; }
 }
+
+/* Organization and catalog */
+.story-workspace { min-width: 0; }
+.story-results { min-width: 0; }
+.catalog-filters, .desktop-filter-toggle { display: none; }
+.catalog-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem 1.1rem; margin-block: 1.25rem .75rem; }
+.catalog-toolbar > label { flex: 1 1 18rem; }
+.sort-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
+.result-count { color: var(--muted); margin-block: .85rem; }
+.filter-dialog { box-sizing: border-box; position: fixed; max-height: 100dvh; height: 100dvh; width: min(27rem, 100%); max-width: 100%; margin: 0 0 0 auto; border: 0; border-radius: 0; padding: 0; color: var(--text); background: var(--surface); }
+.filter-dialog-body { min-height: 100%; padding: 1rem; }
+.filter-dialog .section-head, .catalog-filters .section-head { margin-bottom: .65rem; }
+.filter-controls { display: grid; gap: .3rem; }
+.filter-group { border-top: 1px solid var(--border); min-width: 0; }
+.filter-group summary { display: list-item; min-height: 44px; padding: .65rem .25rem; cursor: pointer; font-weight: 600; }
+.filter-group > div { margin-inline-start: .45rem; }
+.filter-group input[type="search"] { margin-block: .2rem; }
+.filter-options { max-height: 14rem; overflow-y: auto; }
+.filter-number { margin-inline-start: .5rem; font-size: .8rem; color: var(--muted); }
+.filter-check { min-height: 44px; padding-inline: .25rem; cursor: pointer; }
+.filter-check input { flex: 0 0 auto; }
+.filter-chips, .duration-shortcuts { display: flex; flex-wrap: wrap; gap: .35rem; }
+.filter-chips:empty { display: none; }
+.filter-chip { border: 1px solid var(--border); background: var(--selected); color: var(--selected-text); max-width: 100%; overflow-wrap: anywhere; }
+.filter-chip svg { flex: 0 0 auto; }
+.duration-bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+.classification-input { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 1rem; margin-block: .75rem; }
+.term-picker { min-width: 0; }
+.term-picker .filter-chips { margin-block: .4rem; }
+.term-suggestions { max-height: 14rem; overflow: auto; padding: .2rem; border: 1px solid var(--border); background: var(--surface); }
+.term-suggestions button { display: flex; width: 100%; justify-content: start; text-align: start; }
+.term-suggestions p { margin: .4rem; }
+.story-collections { margin-block: 1rem; }
+.story-collections fieldset { max-width: 34rem; }
+.match-versions { margin: .45rem 0; padding-inline-start: 1rem; font-size: .9rem; }
+.management-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; margin-block: 1rem; }
+.management-list { list-style: none; padding: 0; margin: .65rem 0 0; }
+.management-list > li { border-top: 1px solid var(--border); padding: .5rem 0; }
+.management-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.management-row p { margin: .2rem 0; }
+.organization-form { max-width: 44rem; }
+.organization-form fieldset { display: grid; gap: .65rem; }
+.organization-form .actions { margin-block-start: .5rem; }
+.merge-form { display: grid; gap: .5rem; padding-block: .65rem; border-top: 1px solid var(--border); }
+.taxonomy-tabs a[aria-current="page"] { font-weight: 700; }
+@media (min-width: 62rem) {
+  .management-layout { grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr); }
+}
+@media (min-width: 75rem) {
+  .story-workspace.filters-expanded { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); gap: clamp(1rem, 2vw, 2rem); align-items: start; }
+  .catalog-filters { display: block; position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; padding: .6rem .75rem; border-inline-end: 1px solid var(--border); }
+  .mobile-filter-toggle { display: none; }
+  .desktop-filter-toggle { display: inline-flex; }
+}

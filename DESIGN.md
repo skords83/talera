@@ -36,3 +36,10 @@ Tastaturbedienung, sichtbarer Fokus, semantische Labels, reduzierte Bewegung, To
 - Der Lesemodus bietet eigene Schrift-, Abstands-, Breiten- und Farbregler samt Sepia. Bei schmalen Ansichten stehen Formularfelder, Editor und Originalseiten untereinander.
 
 Die [technische Dokumentation und Abnahmebilder](docs/phase-2.1.md) ergänzen dieses Designsystem.
+
+
+## Umsetzung in Phase 3
+
+Der Märchenkatalog zeigt ab 75 rem eine einklappbare Filterspalte zwischen Hauptnavigation und Ergebnissen. Darunter öffnet „Filter“ einen modalen Dialog mit Escape-Bedienung und Fokusrückgabe. Ausklappbare Filtergruppen, Suchfelder in langen Optionenlisten und einzeln entfernbare Chips halten die Trefferansicht kompakt. Die Karten und Listen verwenden die Schriften, Farbwerte und Grundgestaltung aus Phase 2.1.
+
+Favoriten, die drei Statusansichten und „Meine Sammlungen“ sind direkt in der Navigation. Sammlungen bleiben über eine durchsuchbare Übersichtsseite erreichbar. Schlagwörter, Herkunft und Kulturkreise haben eigene Verwaltungsansichten. Die Aufnahme und Fassungsbearbeitung bieten vorhandene Einträge als durchsuchbare Vorschläge an. Geografische Hierarchiepfade und Hinweise auf ungeprüfte Altangaben sind sichtbar. [Abnahmebilder](docs/phase-3.md)
