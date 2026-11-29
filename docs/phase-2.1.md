@@ -25,6 +25,14 @@ Vor einem späteren Deployment sichert der Betreiber den produktiven Stand nach 
 
 Die Abnahmebilder entstehen aus synthetischen Browser-Fixtures. Mit `TALERA_SCREENSHOTS_DIR` lässt sich der Ausgabeordner beim Browserlauf wählen. Die Bilder sind für die lokale gestalterische Abnahme bestimmt.
 
+## CI-Regression bei der Anmeldung
+
+Im GitHub-Actions-Lauf schlugen vier der neun Browser-Tests an der erwarteten Überschrift „Meine Bibliothek“ fehl. Diese Überschrift existiert in der App-Shell weiterhin. Die Phase-2.1-Suite legte parallel ein eigenes Konto in derselben frischen Testdatenbank an. Sobald dieses Konto existierte, gab der für den produktiven Einbenutzerbetrieb vorgesehene Aufruf `createOwner` in den beiden älteren Browser-Suites `false` zurück. Deren Setup ignorierte den Rückgabewert. Der anschließende Login mit dem fehlenden Testkonto endete mit HTTP 401. [GitHub-Actions-Lauf 46318277990](https://github.com/skords83/talera/actions/runs/46318277990)
+
+Ein sauberer Build des betroffenen Commits reproduzierte die vier Fehler mit fünf erfolgreichen Tests, wenn die Design-Fixtures zuerst angelegt wurden. Die lokalen Playwright-Fehlerkontexte zeigten die Anmeldemaske mit der Meldung „Benutzername oder Passwort ist falsch“. Mit einem Worker und zuerst ausgeführter Bibliotheks-Suite bestand derselbe Build auf einer frischen Datenbank alle neun Tests. Ein bereits vorhandenes Eigentümerkonto kann den Fehler bei lokalen Wiederholungen ebenfalls verdecken. CI installiert die Abhängigkeiten aus dem Lockfile, baut die statischen Assets neu und verwendet zwei Browser-Worker mit einer frischen PostgreSQL-17-Datenbank. Die beiden lokalen Reproduktionen mit identischen Build-Artefakten und kontrollierter Fixture-Reihenfolge erklären, warum die Tests je nach Lauf unterschiedlich ausfallen.
+
+Alle Browser-Suites legen jetzt eigene synthetische Konten mit separaten Bibliotheken atomar an. Die Anmeldung prüft den HTTP-Status und die sichtbare Katalogüberschrift „Alle Märchen“ im Hauptbereich. Beim Neuladen prüft der Test den erfolgreichen Bibliotheksabruf und den sichtbaren Katalog. Nach dem Abmelden prüft er zusätzlich, dass die geschützte Bibliothek HTTP 401 liefert. Navigationsaktionen adressieren die Seitenleiste oder den mobilen Dialog über ihre semantischen Rollen.
+
 ## Abnahmebilder
 
 | Ansicht | Hell | Dunkel |

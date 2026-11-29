@@ -1,32 +1,20 @@
 import { expect, test } from '@playwright/test';
-import pg from 'pg';
-import { createOwner, hashPassword } from '../apps/api/dist/auth.js';
-import { fixturePng, owner, testDatabaseUrl } from './fixtures.mjs';
+import { fixturePng } from './fixtures.mjs';
+import { createBrowserAccount, expectStoryCatalog, submitSignIn } from './browser-fixtures.mjs';
 
-const secondOwner = { login: 'fixture-browser-other', password: 'synthetic-browser-password' };
+let owner, secondOwner;
 
 test.beforeAll(async () => {
-  const pool = new pg.Pool({ connectionString: testDatabaseUrl() });
-  try {
-    await createOwner(pool, owner.login, owner.password);
-    const password = await hashPassword(secondOwner.password);
-    await pool.query(`WITH person AS (
-      INSERT INTO users (login, password_hash) VALUES ($1, $2) ON CONFLICT (login) DO NOTHING RETURNING id
-    ), library AS (
-      INSERT INTO libraries (name) SELECT 'Fixture Fremdbibliothek' FROM person RETURNING id
-    )
-    INSERT INTO memberships (user_id, library_id, role) SELECT person.id, library.id, 'owner' FROM person, library`,
-    [secondOwner.login, password]);
-  }
-  finally { await pool.end(); }
+  owner = await createBrowserAccount();
+  secondOwner = await createBrowserAccount('Fixture Fremdbibliothek');
 });
 
 async function signIn(page) {
   await page.goto('/');
   await page.getByLabel('Benutzername').fill(owner.login);
   await page.getByLabel('Passwort').fill(owner.password);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-  await expect(page.getByRole('heading', { name: 'Meine Bibliothek' })).toBeVisible();
+  await submitSignIn(page);
+  await expectStoryCatalog(page);
 }
 
 test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte Fassung', async ({ page }) => {
@@ -36,7 +24,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   const secondStory = 'Fixture zweites Märchen ' + suffix;
   const section = page.getByRole('main');
   await signIn(page);
-  await page.getByRole('link', { name: 'Märchenbücher' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Märchenbücher', exact: true }).click();
   await page.getByRole('link', { name: 'Buch anlegen' }).click();
   await page.getByRole('textbox', { name: 'Titel', exact: true }).fill(book);
   await page.getByRole('textbox', { name: 'Autor oder Autorin' }).fill('Fixture Autor');
@@ -47,7 +35,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await section.getByRole('button', { name: 'Bild hochladen' }).click();
   await expect(section.getByRole('img', { name: 'cover.png' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Alle Märchen' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
   await section.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await section.getByRole('textbox', { name: 'Titel', exact: true }).fill(story);
   const editor = section.getByRole('textbox', { name: 'Märchentext' });
@@ -117,7 +105,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await section.getByRole('button', { name: 'Als bevorzugte Fassung wählen' }).click();
   await expect(section.getByRole('link', { name: 'Fixture Zweitfassung · Bevorzugt' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Alle Märchen' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
   await section.getByRole('button', { name: 'Liste', exact: true }).click();
   await expect(section.getByRole('button', { name: 'Liste', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await section.getByRole('link', { name: story, exact: true }).click();
@@ -129,7 +117,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await expect(section.getByRole('img', { name: 'seite.png' })).toHaveCount(0);
   await expect(section.getByText('Noch keine Originalseiten vorhanden.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'Alle Märchen' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
   await section.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await section.getByRole('textbox', { name: 'Titel', exact: true }).fill(secondStory);
   await section.getByRole('button', { name: 'Quellenangabe hinzufügen' }).click();
@@ -166,7 +154,8 @@ test('Metadaten bearbeiten und Märchen auf Mobilbreite archivieren, wiederherst
   await menu.click();
   await expect(section.getByRole('button', { name: 'Wiederherstellen' })).toBeVisible();
   await page.getByRole('button', { name: 'Navigation' }).click();
-  await page.getByRole('link', { name: 'Archiv', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Navigation', exact: true })
+    .getByRole('link', { name: 'Archiv', exact: true }).click();
   await section.getByRole('link', { name: title }).click();
   await menu.click();
   await section.getByRole('button', { name: 'Wiederherstellen' }).click();
@@ -208,18 +197,18 @@ test('Autosave meldet Konflikte und ein zweites Konto kann private Anhänge nich
 
   await Promise.all([
     page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
-    page.getByRole('link', { name: 'Alle Märchen' }).click(),
+    page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click(),
   ]);
   await expect(page).toHaveURL(url => url.hash === '#' + route + '/edit');
   await expect(editor).toHaveText('Fixture ungespeicherte Eingabe');
   await Promise.all([
     page.waitForEvent('dialog').then(dialog => dialog.accept()),
-    page.getByRole('button', { name: 'Abmelden' }).click(),
+    page.getByRole('navigation').getByRole('button', { name: 'Abmelden', exact: true }).click(),
   ]);
   await page.getByLabel('Benutzername').fill(secondOwner.login);
   await page.getByLabel('Passwort').fill(secondOwner.password);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-  await expect(main.getByRole('heading', { name: 'Fixture Fremdbibliothek' })).toBeVisible();
+  await submitSignIn(page);
+  await expect(main.getByRole('heading', { name: 'Fixture Fremdbibliothek', exact: true })).toBeVisible();
   expect((await page.request.get('/api/v1/attachments/' + id)).status()).toBe(404);
   expect((await page.request.get('/api/v1/attachments/' + id + '?download=1')).status()).toBe(404);
   await expect(main.getByRole('alert')).toContainText('konnte nicht geladen werden');

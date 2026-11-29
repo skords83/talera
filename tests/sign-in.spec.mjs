@@ -1,15 +1,10 @@
 import { expect, test } from '@playwright/test';
-import pg from 'pg';
-import { createOwner } from '../apps/api/dist/auth.js';
-import { owner, testDatabaseUrl } from './fixtures.mjs';
+import { createBrowserAccount, expectStoryCatalog, submitSignIn } from './browser-fixtures.mjs';
+
+let owner;
 
 test.beforeAll(async () => {
-  const pool = new pg.Pool({ connectionString: testDatabaseUrl() });
-  try {
-    await createOwner(pool, owner.login, owner.password);
-  } finally {
-    await pool.end();
-  }
+  owner = await createBrowserAccount();
 });
 
 test('Anmelden, Sitzung nach Neuladen und Abmelden auf Mobilbreite', async ({ page }) => {
@@ -19,17 +14,26 @@ test('Anmelden, Sitzung nach Neuladen und Abmelden auf Mobilbreite', async ({ pa
   await page.goto('/');
   await page.getByLabel('Benutzername').fill(owner.login);
   await page.getByLabel('Passwort').fill('synthetic-wrong-password');
-  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await submitSignIn(page, 401);
   await expect(page.getByRole('alert')).toContainText('ist falsch');
   await page.getByLabel('Passwort').fill(owner.password);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-  await expect(page.getByRole('heading', { name: 'Meine Bibliothek' })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Meine Bibliothek' })).toBeVisible();
+  await submitSignIn(page);
+  await expectStoryCatalog(page);
+  const [restored] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/library'
+      && response.request().method() === 'GET'),
+    page.reload(),
+  ]);
+  expect(restored.status()).toBe(200);
+  expect(await restored.json()).toMatchObject({ name: 'Meine Bibliothek' });
+  await expectStoryCatalog(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.getByRole('button', { name: 'Navigation' }).click();
-  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await page.getByRole('dialog', { name: 'Navigation', exact: true })
+    .getByRole('navigation', { name: 'Meine Bibliothek', exact: true })
+    .getByRole('button', { name: 'Abmelden', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
+  expect((await page.request.get('/api/v1/library')).status()).toBe(401);
   expect(browserErrors).toEqual([]);
 });
 

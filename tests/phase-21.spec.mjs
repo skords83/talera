@@ -1,27 +1,13 @@
-import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import pg from 'pg';
-import { hashPassword } from '../apps/api/dist/auth.js';
-import { fixturePng, testDatabaseUrl } from './fixtures.mjs';
+import { fixturePng } from './fixtures.mjs';
+import { createBrowserAccount, expectStoryCatalog } from './browser-fixtures.mjs';
 
-const account = { login: 'fixture-design-' + randomBytes(5).toString('hex'), password: 'synthetic-design-password' };
 const legacyText = '## Am Waldrand\r\n\r\n**Erste Zeile**, *zweite Zeile* und <img src=x>.\r\n  Ein letzter Satz.  ';
 let storyRoute, versionRoute, bookRoute, cookies;
 
 test.beforeAll(async ({ request, baseURL }) => {
-  const pool = new pg.Pool({ connectionString: testDatabaseUrl() });
-  try {
-    await pool.query(`WITH person AS (
-      INSERT INTO users (login, password_hash) VALUES ($1, $2) RETURNING id
-    ), library AS (
-      INSERT INTO libraries (name) VALUES ('Meine Bibliothek') RETURNING id
-    )
-    INSERT INTO memberships (user_id, library_id, role) SELECT person.id, library.id, 'owner' FROM person, library`,
-    [account.login, await hashPassword(account.password)]);
-  } finally {
-    await pool.end();
-  }
+  const account = await createBrowserAccount();
   const headers = { origin: baseURL };
   expect((await request.post('/api/v1/session', { headers, data: account })).status()).toBe(204);
   ({ cookies } = await request.storageState());
@@ -51,7 +37,7 @@ test.beforeAll(async ({ request, baseURL }) => {
 async function signIn(page) {
   await page.context().addCookies(cookies);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Meine Bibliothek' })).toBeVisible();
+  await expectStoryCatalog(page);
 }
 
 test('Bibliothek, einklappbare Navigation, getrennte Ansichten und Formularbereiche', async ({ page }) => {
@@ -59,12 +45,12 @@ test('Bibliothek, einklappbare Navigation, getrennte Ansichten und Formularberei
   await page.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Seitenleiste ausklappen' })).toBeVisible();
-  await page.getByRole('link', { name: 'Märchenbücher' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Märchenbücher', exact: true }).click();
   await expect(page.getByText('1 Märchen', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Liste' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('link', { name: 'Alle Märchen' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Karten' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await page.getByLabel('Titel', { exact: true }).fill('Fixture Formular');
