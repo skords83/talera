@@ -58,6 +58,7 @@ Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicheru
 - [Deployment mit GHCR, Dockhand und Traefik](docs/deployment.md)
 - [Phase-1-Plan und Spezifikationsprüfung](docs/phase-1.md)
 - [Phase-2-Plan und technische Entscheidungen](docs/phase-2.md)
+- [Phase 2.1 und Abnahmebilder](docs/phase-2.1.md)
 
 ## Entscheidungen
 Fachlicher Umfang und Designrichtung wurden gemeinsam abgestimmt. Konkrete Implementierungsdetails in diesen Dateien sind Vorschläge, insbesondere Authentifizierung, Datenbankschema, API-Verträge und Offline-Strategie. Vor Implementierung auf Kompatibilität prüfen. Keine externe KI-API als Voraussetzung.

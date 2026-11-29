@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { defaultReadingSpeed, plainText } from '@talera/domain';
+import { defaultReadingSpeed, plainText, wordCount } from '@talera/domain';
 import type { Actor, Attachment, Citation, Source, SourceDetail, SourceFields, Story, StoryFields, StorySummary, Version, VersionFields, VersionSummary } from '@talera/domain';
 import { transaction } from './database.js';
 
@@ -32,7 +32,10 @@ const attachmentFields = 'id, original_name AS name, size, mime';
 const sourceSummary = `s.id, s.type, s.title, s.author, s.editor, s.collector, s.publisher, s.isbn, s.year,
   s.url, s.accessed_at::text AS "accessedAt", s.issue, s.revision,
   (SELECT row_to_json(a) FROM (SELECT ${attachmentFields} FROM attachments
-    WHERE library_id = s.library_id AND source_id = s.id) a) AS cover`;
+    WHERE library_id = s.library_id AND source_id = s.id) a) AS cover,
+  (SELECT count(DISTINCT v.story_id)::int FROM version_sources r
+    JOIN versions v ON v.library_id=r.library_id AND v.id=r.version_id
+    WHERE r.library_id=s.library_id AND r.source_id=s.id) AS "storyCount"`;
 
 export function withLibrary<T>(pool: Pool, actor: Actor, write: boolean, run: (library: LibraryService) => Promise<T>) {
   return transaction(pool, async db => {
@@ -97,22 +100,23 @@ class LibraryService {
   }
 
   async version(storyId: string, id: string): Promise<Version> {
-    const [version] = await this.rows<Omit<Version, 'sources' | 'attachments'>>(`SELECT ${versionSummary},
-      v.content, v.origin, v.language, v.translator, v.adapter, v.written_template AS "writtenTemplate",
+    const [version] = await this.rows<Omit<Version, 'sources' | 'attachments' | 'content'> & { content: string; richContent: boolean }>(`SELECT ${versionSummary},
+      v.content, v.rich_content AS "richContent", v.origin, v.language, v.translator, v.adapter, v.written_template AS "writtenTemplate",
       v.personal_duration_seconds AS "personalDurationSeconds"
       FROM versions v ${preferenceJoin} WHERE v.library_id=$1 AND v.story_id=$2 AND v.id=$3`, storyId, id);
+    const { richContent, content, ...fields } = required(version);
     return {
-      ...required(version),
+      ...fields, content: richContent ? JSON.parse(content) as VersionFields['content'] : content,
       sources: await this.rows<Citation>(`SELECT source_id AS "sourceId", pages, citation_detail AS detail
         FROM version_sources WHERE library_id=$1 AND version_id=$2 ORDER BY position`, id),
       attachments: await this.rows<Attachment>(`SELECT ${attachmentFields} FROM attachments
-        WHERE library_id=$1 AND version_id=$2 ORDER BY created_at, id`, id),
+        WHERE library_id=$1 AND version_id=$2 ORDER BY page_position NULLS LAST, created_at, id`, id),
     };
   }
 
   private async versionText(fields: VersionFields) {
     const text = plainText(fields.content);
-    const words = text.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+    const words = wordCount(fields.content);
     const ids = fields.sources.map(source => source.sourceId);
     const sources = await this.rows<{ type: Source['type'] }>(
       'SELECT type FROM sources WHERE library_id=$1 AND id=ANY($2::uuid[])', ids);
@@ -142,10 +146,10 @@ class LibraryService {
   private async insertVersion(storyId: string, fields: VersionFields, id: string) {
     const { text, words } = await this.versionText(fields);
     await this.rows(`INSERT INTO versions (library_id, id, story_id, title, content, plain_text, language,
-      translator, adapter, origin, written_template, word_count, personal_duration_seconds)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, storyId, fields.title, fields.content, text,
+      translator, adapter, origin, written_template, word_count, personal_duration_seconds, rich_content)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, id, storyId, fields.title, typeof fields.content === 'string' ? fields.content : JSON.stringify(fields.content), text,
     fields.language, fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words,
-    fields.personalDurationSeconds);
+    fields.personalDurationSeconds, typeof fields.content !== 'string');
     await this.replaceCitations(id, fields.sources);
   }
 
@@ -157,9 +161,9 @@ class LibraryService {
     expectRevision((await this.version(storyId, id)).revision, revision);
     const { text, words } = await this.versionText(fields);
     await this.rows(`UPDATE versions SET title=$3, content=$4, plain_text=$5, language=$6, translator=$7, adapter=$8,
-      origin=$9, written_template=$10, word_count=$11, personal_duration_seconds=$12, revision=revision+1, updated_at=now()
-      WHERE library_id=$1 AND id=$2`, id, fields.title, fields.content, text, fields.language,
-    fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words, fields.personalDurationSeconds);
+      origin=$9, written_template=$10, word_count=$11, personal_duration_seconds=$12, rich_content=$13, revision=revision+1, updated_at=now()
+      WHERE library_id=$1 AND id=$2`, id, fields.title, typeof fields.content === 'string' ? fields.content : JSON.stringify(fields.content), text, fields.language,
+    fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words, fields.personalDurationSeconds, typeof fields.content !== 'string');
     await this.replaceCitations(id, fields.sources);
     await this.bumpStory(storyId);
     return this.version(storyId, id);
@@ -247,6 +251,20 @@ class LibraryService {
     versionId, sourceId, file.name, file.mime, file.original.length, file.sha256, file.original, file.preview);
     await this.markAttachmentChange(versionId, sourceId);
     return attachment;
+  }
+
+  async reorderAttachments(storyId: string, versionId: string, ids: string[], revision: number) {
+    const version = await this.version(storyId, versionId);
+    expectRevision(version.revision, revision);
+    const existing = new Set(version.attachments.map(file => file.id));
+    if (ids.length !== existing.size || ids.some(id => !existing.has(id))) {
+      throw new LibraryError(400, 'INVALID_INPUT');
+    }
+    await this.rows(`UPDATE attachments a SET page_position = requested.position - 1
+      FROM unnest($3::uuid[]) WITH ORDINALITY AS requested(id, position)
+      WHERE a.library_id=$1 AND a.version_id=$2 AND a.id=requested.id`, versionId, ids);
+    await this.markAttachmentChange(versionId, null);
+    return this.version(storyId, versionId);
   }
 
   async attachment(id: string, original: boolean) {

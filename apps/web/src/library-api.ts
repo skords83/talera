@@ -20,18 +20,19 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return response.status === 204 ? undefined as T : response.json();
 }
 
-export function useRemote<T>(path: string) {
-  const [result, setResult] = useState<{ data?: T; error?: string }>({});
+export function useRemote<T>(path: string | null) {
+  const [result, setResult] = useState<{ path?: string; data?: T; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!path) return;
     let current = true;
     api<T>(path).then(
-      data => { if (current) setResult({ data }); },
-      () => { if (current) setResult({ error: t.loadError }); },
+      data => { if (current) setResult({ path, data }); },
+      () => { if (current) setResult({ path, error: t.loadError }); },
     );
     return () => { current = false; };
   }, [path, attempt]);
-  return { ...result, reload: () => { setResult({}); setAttempt(previous => previous + 1); } };
+  return { ...(result.path === path ? result : {}), reload: () => { setResult({}); setAttempt(previous => previous + 1); } };
 }
 
 export async function allSources() {

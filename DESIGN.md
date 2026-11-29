@@ -13,10 +13,12 @@ Nordisch-minimalistisch + atmosphärisch-literarisch. Keine künstlichen Pergame
 Farben sind Ausgangswerte; Kontraste nach WCAG AA prüfen und bei Bedarf anpassen. Lora für Titel/Lesen, Inter für UI, lokal hosten. Logo zunächst Wortmarke talera. Keine Statusinformation nur über Farbe.
 
 ## Layout
-Desktop: Navigation, einklappbare Filterleiste, Ergebnisbereich. Zustand merken. Tablet: Filter als Panel; Smartphone: Navigation und Filter als Drawer, keine horizontale Überbreite. Karten/Listen umschaltbar. Suchfeld, aktive Filter, Ergebnisanzahl, Sortierung und Sammlung speichern oberhalb der Treffer. Karten zeigen Titel, Herkunft/Kulturkreis, Status, Dauer, ausgewählte Tags, Favorit, Fassungszahl.
+Die Desktop-Shell trennt Seitenleiste und Arbeitsbereich. Die Seitenleiste merkt ihren eingeklappten Zustand im Browser. Auf Smartphones öffnet sich die Navigation als modaler Drawer mit Tastaturfokus und Schließen per Escape. Karten- und Listenansicht sind je Katalog separat gespeichert.
+
+Phase 3 ergänzt den Arbeitsbereich um die Filterspalte. Tablet und Smartphone erhalten dafür ein Panel beziehungsweise einen Drawer. Suche, Filter, Ergebnisanzahl, Sortierung und Sammlungsaktionen werden dann oberhalb der Treffer angeordnet.
 
 ## Navigation
-Posteingang, Alle Märchen, Favoriten, Gesammelt, Vorgemerkt, Im Repertoire, persönliche Sammlungen, Märchenbücher, weitere Quellen, Herkunft/Kulturkreise, Schlagwörter, Einstellungen.
+Die Gruppe Bibliothek führt zu allen Märchen und zum Archiv. Die Gruppe Quellen führt zu Märchenbüchern und weiteren Quellen. Einstellungen und Abmelden stehen unten im Kontobereich. Die Navigation wächst mit den umgesetzten Funktionen der folgenden Phasen.
 
 ## Detailseiten
 Märchenkopf mit Metadaten, Fassungswahl, Quelle, Tags, Lesen/Bearbeiten. Editor mit Autosave und Originalscan-Panel. Buchdetail mit Cover und verknüpften Märchen. Posteingang mit Seitenreihenfolge und Prüfzustand. Leseansicht ohne Navigation, einstellbare Typografie und Sepia-Thema.
@@ -24,6 +26,13 @@ Märchenkopf mit Metadaten, Fassungswahl, Quelle, Tags, Lesen/Bearbeiten. Editor
 ## Interaktion
 Tastaturbedienung, sichtbarer Fokus, semantische Labels, reduzierte Bewegung, Touch-Ziele mindestens 44px als Ziel. Leere Zustände mit nächster Aktion; Lade-/Fehlerzustände; destruktive Aktionen bestätigen. Keine dekorativen Pflichtbilder.
 
-## Umsetzung in Phase 2
+## Umsetzung in Phase 2.1
 
-Eine kompakte Kopfnavigation gibt den Märchen, Büchern und weiteren Quellen eigene Ansichten. Karten nutzen Typografie und optionale Buchcover. Die Listenansicht und das Farbschema werden im Browser gespeichert. Bei schmalem Bildschirm stehen Editor und Originalbilder untereinander. Die Leseansicht erhält ihre eigenen Typografie- und Farbregler und blendet die Bibliotheksnavigation aus. Filter und deren Panel folgen beim Ausbau der Organisation.
+- Die lokal gehosteten Schriften Inter und Lora sowie die Palette aus Waldgrün, warmen Neutraltönen und Bronze tragen beide Farbschemata. Waldgrün markiert aktive Navigation und Auswahl. Bronze akzentuiert Fokus, Favoriten und Hauptaktionen. Neutrale Rahmen gliedern Karten und Formulare. Lucide liefert die Funktionssymbole.
+- Märchenkarten zeigen Status, Herkunft, Favorit, Fassungszahl und bekannte Dauer. Buchkarten stellen Hochformatcover und typografische Platzhalter gleichwertig ins Raster. In der Liste erscheinen Cover verkleinert neben den bibliografischen Angaben.
+- Die Aufnahme gruppiert Grundinformationen, Einordnung, Fassung mit Vorlage und Märchentext. Eine Abschnittsnavigation springt zwischen den Bereichen. Einzelne Einträge für Alternativtitel und Kulturkreise bleiben bis zum Speichern im Formular. Speichern und Abbrechen sind am unteren Rand erreichbar.
+- Die Märchendetailansicht führt mit Lesen, Bearbeiten und Favorit. Fassungswechsel, Quellenzuordnung und Originalseiten sind getrennte Bereiche. Archivieren, Wiederherstellen und bestätigtes Löschen liegen im Aktionsmenü.
+- Der Tiptap-Editor verwendet Lora, zeigt Formatierungen unmittelbar und meldet Wortzahl, geschätzte Erzähldauer und den Autosave-Zustand bestehender Fassungen. Das Originalseiten-Panel bleibt bei breiten Layouts während der Bearbeitung erreichbar. Die Vorschau öffnet in einem Dialog. Die Reihenfolge lässt sich mit beschrifteten Pfeiltasten verändern.
+- Der Lesemodus bietet eigene Schrift-, Abstands-, Breiten- und Farbregler samt Sepia. Bei schmalen Ansichten stehen Formularfelder, Editor und Originalseiten untereinander.
+
+Die [technische Dokumentation und Abnahmebilder](docs/phase-2.1.md) ergänzen dieses Designsystem.

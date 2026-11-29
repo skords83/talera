@@ -27,6 +27,7 @@ test('Anmelden, Sitzung nach Neuladen und Abmelden auf Mobilbreite', async ({ pa
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Meine Bibliothek' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.getByRole('button', { name: 'Navigation' }).click();
   await page.getByRole('button', { name: 'Abmelden' }).click();
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   expect(browserErrors).toEqual([]);

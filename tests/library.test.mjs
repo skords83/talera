@@ -38,6 +38,10 @@ const putVersion = (story, previous, fields, status = 200) => call('PUT', versio
   version: { ...versionFields.strip().parse(previous), ...fields }, revision: previous.revision,
 }, { status });
 
+const legacyStory = { id: randomUUID(), preferredVersionId: randomUUID() };
+const legacyContent = '## Fixture\r\n\r\n**Alttext** *kursiv*  ';
+const legacyPages = [randomUUID(), randomUUID()];
+
 before(async () => {
   await admin.query('CREATE SCHEMA ' + schema);
   const oldMigration = await readFile(new URL('../apps/api/migrations/001-foundation.sql', import.meta.url), 'utf8');
@@ -47,6 +51,30 @@ before(async () => {
   await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
     ['001-foundation.sql', createHash('sha256').update(oldMigration).digest('hex')]);
   assert.equal(await createOwner(pool, owner.login, owner.password), true);
+  const phase2 = await readFile(new URL('../apps/api/migrations/002-library.sql', import.meta.url), 'utf8');
+  await pool.query(phase2);
+  await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
+    ['002-library.sql', createHash('sha256').update(phase2).digest('hex')]);
+  const { rows: [{ library_id: libraryId }] } = await pool.query('SELECT library_id FROM memberships');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(`INSERT INTO stories
+      (library_id,id,title,aliases,summary,origin,cultures,status,favorite,preferred_version_id)
+      VALUES ($1,$2,'Fixture Bestandsmärchen','{}','','','{}','collected',false,$3)`,
+    [libraryId, legacyStory.id, legacyStory.preferredVersionId]);
+    await db.query(`INSERT INTO versions
+      (library_id,id,story_id,title,content,plain_text,language,translator,adapter,origin,written_template,word_count)
+      VALUES ($1,$2,$3,'',$4,$5,'','','','',false,3)`,
+    [libraryId, legacyStory.preferredVersionId, legacyStory.id, legacyContent, plainText(legacyContent)]);
+    for (const [index, attachment] of legacyPages.entries()) {
+      await db.query(`INSERT INTO attachments (library_id,id,version_id,original_name,mime,size,sha256,original,preview,created_at)
+        VALUES ($1,$2,$3,$4,'image/png',$5,$6,$7,$7,now() + $8::int * interval '1 second')`,
+      [libraryId, attachment, legacyStory.preferredVersionId, `fixture-${index}.png`, fixturePng.length,
+        createHash('sha256').update(fixturePng).digest('hex'), fixturePng, index]);
+    }
+    await db.query('COMMIT');
+  } finally { db.release(); }
   await migrate(pool);
   const { rows: [second] } = await pool.query(`INSERT INTO users (login, password_hash)
     SELECT $1, password_hash FROM users WHERE login=$2 RETURNING id`, ['fixture-other', owner.login]);
@@ -62,6 +90,46 @@ after(async () => {
   await pool.end();
   try { await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); }
   finally { await admin.end(); }
+});
+
+test('Phase-2-Bestand erhält Text und Seitenreihenfolge bei der additiven Migration', async () => {
+  const path = versionPath(legacyStory);
+  const initial = (await call('GET', path)).json();
+  assert.equal(initial.content, legacyContent);
+  assert.deepEqual(initial.attachments.map(item => item.id), legacyPages);
+  const order = { ids: [...legacyPages].reverse(), revision: initial.revision };
+  await call('PUT', path + '/attachments/order', order, { cookie: other, status: 404 });
+  await call('PUT', path + '/attachments/order', order, { status: 403, headers: { origin: 'https://other.example.test' } });
+  await call('PUT', path + '/attachments/order', { ...order, ids: [legacyPages[0], legacyPages[0]] }, { status: 400 });
+  await call('PUT', path + '/attachments/order', { ...order, ids: [legacyPages[0], randomUUID()] }, { status: 400 });
+  const ordered = (await call('PUT', path + '/attachments/order', order)).json();
+  assert.deepEqual(ordered.attachments.map(item => item.id), order.ids);
+  await call('PUT', path + '/attachments/order', order, { status: 409 });
+  const newPage = (await call('POST', path + '/attachments', fixturePng, { status: 201, headers: uploadHeaders })).json();
+  const latest = (await call('GET', path)).json();
+  assert.deepEqual(latest.attachments.map(item => item.id), [...order.ids, newPage.id]);
+  assert.equal(latest.content, legacyContent);
+  assert.deepEqual((await call('GET', '/attachments/' + legacyPages[0] + '?download=1')).rawPayload, fixturePng);
+  const story = (await call('GET', storyPath(legacyStory))).json();
+  await call('DELETE', storyPath(legacyStory), { revision: story.revision }, { status: 204 });
+});
+
+test('Strukturierter Text behält Markierungen und liefert Wortzahl aus Klartext', async () => {
+  const content = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Fixture' }] },
+    { type: 'blockquote', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Äußerst gut', marks: [{ type: 'underline' }, { type: 'bold' }] },
+      { type: 'hardBreak' }, { type: 'text', text: '<img>' },
+    ] }] },
+  ] };
+  const story = await insertStory('Fixture Rich Text', { content });
+  const version = (await call('GET', versionPath(story))).json();
+  assert.deepEqual(version.content, content);
+  assert.equal(version.wordCount, 4);
+  assert.equal(plainText(version.content), 'Fixture\nÄußerst gut\n<img>');
+  await putVersion(story, version, { content: { type: 'doc', content: [{ type: 'image' }] } }, 400);
+  assert.deepEqual((await call('GET', versionPath(story))).json(), version);
+  await call('DELETE', storyPath(story), { revision: story.revision }, { status: 204 });
 });
 
 test('Additive Migration erhält Konto und integriert Märchen, Fassungen, Archiv und Revisionen', async () => {
@@ -104,6 +172,7 @@ test('Additive Migration erhält Konto und integriert Märchen, Fassungen, Archi
 test('Bücher ohne Märchen und nachträgliche Quellenzuordnung erhalten Text und Original', async () => {
   const book = await insertBook('Fixture Buch');
   assert.deepEqual(book.stories, []);
+  assert.equal(book.storyCount, 0);
   const bookFields = sourceFields.strip().parse(book);
   const editedBook = (await call('PUT', sourcePath(book), {
     source: { ...bookFields, author: 'Fixture Autor', year: '1900' }, revision: book.revision,
@@ -130,6 +199,7 @@ test('Bücher ohne Märchen und nachträgliche Quellenzuordnung erhalten Text un
   assert.equal(assigned.sources[0].pages, '12–15');
   const second = await insertStory('Fixture Zuordnung B', { sources: [{ sourceId: book.id, pages: '22' }] });
   assert.deepEqual((await call('GET', sourcePath(book))).json().stories.map(item => item.id), [first.id, second.id]);
+  assert.equal((await call('GET', '/sources?books=true')).json().items[0].storyCount, 2);
   await call('DELETE', sourcePath(book), { revision: editedBook.revision }, { status: 409 });
   await call('DELETE', sourcePath(unknown), { revision: unknown.revision }, { status: 204 });
   const cover = (await call('POST', sourcePath(book) + '/cover', fixturePng, { status: 201, headers: uploadHeaders })).json();

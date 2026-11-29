@@ -1,9 +1,12 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { formattedLines, storyFields, sourceFields, versionFields } from '@talera/domain';
+import { storyFields, sourceFields, versionFields } from '@talera/domain';
 import type { Attachment, Citation, Source, SourceFields, StoryFields, VersionFields } from '@talera/domain';
 import { api, attachmentUrl } from './library-api.js';
+import { ArrowDown, ArrowUp, Plus, Star, Upload, X } from 'lucide-react';
 import { libraryText as t, strings } from './strings.js';
+
+const TextEditor = lazy(() => import('./text-editor.js').then(module => ({ default: module.TextEditor })));
 
 export const emptyVersion = versionFields.parse({});
 export const emptyStory = { ...storyFields.parse({ title: '—' }), title: '' };
@@ -12,24 +15,24 @@ export function emptySource(type: SourceFields['type']) {
 }
 
 export const names = {
-  version: (version: { title: string }) => version.title || t.unnamed,
+  version: (version: { title: string }, fallback: string) => version.title || fallback,
   source: (source: Source) => source.title || t.unknown,
 };
 
 export function Fields<T extends object>({ value, onChange, fields }: {
   value: T; onChange: (value: T) => void;
-  fields: { key: keyof T; label: string; type?: 'text' | 'long' | 'lines' | 'date' | 'url' | 'number'; required?: boolean }[];
+  fields: { key: keyof T; label: string; type?: 'text' | 'long' | 'date' | 'url' | 'number'; required?: boolean }[];
 }) {
   return fields.map(({ key, label, type = 'text', required }) => {
     const raw = value[key];
-    const display = Array.isArray(raw) ? raw.join('\n') : String(raw ?? '');
+    const display = String(raw ?? '');
     const change = (input: string) => onChange({
-      ...value, [key]: type === 'lines' ? input.split('\n') : type === 'date' ? input || null
+      ...value, [key]: type === 'date' ? input || null
         : type === 'number' ? input ? Number(input) : null : input,
     });
     return <label key={String(key)}>{label}
-      {type === 'long' || type === 'lines'
-        ? <textarea value={display} rows={type === 'long' ? 4 : 2} maxLength={5000} onChange={e => change(e.target.value)} />
+      {type === 'long'
+        ? <textarea value={display} rows={4} maxLength={5000} onChange={e => change(e.target.value)} />
         : <input type={type} value={display} required={required} maxLength={type === 'url' ? 2048 : 300}
           min={type === 'number' ? 1 : undefined} max={type === 'number' ? 86400 : undefined}
           onChange={e => change(e.target.value)} />}
@@ -37,64 +40,52 @@ export function Fields<T extends object>({ value, onChange, fields }: {
   });
 }
 
+function Entries({ label, value, change }: { label: string; value: string[]; change: (items: string[]) => void }) {
+  const id = useId();
+  return <fieldset className="entries">
+    <legend>{label}</legend>
+    {value.map((entry, index) => <div className="entry" key={index}>
+      <input aria-label={label + ' ' + (index + 1)} id={id + index} value={entry} maxLength={300}
+        onChange={event => change(value.map((item, position) => index === position ? event.target.value : item))} />
+      <button type="button" className="quiet icon-button" aria-label={t.removeEntry(entry)}
+        onClick={() => change(value.filter((_, position) => position !== index))}><X aria-hidden="true" /></button>
+    </div>)}
+    <button type="button" className="quiet" disabled={value.length >= 30} onClick={() => {
+      change([...value, '']);
+      requestAnimationFrame(() => document.getElementById(id + value.length)?.focus());
+    }}><Plus aria-hidden="true" />{t.addEntry}</button>
+  </fieldset>;
+}
+
+export function Favorite({ active, change, disabled }: { active: boolean; change: () => void; disabled?: boolean }) {
+  return <button type="button" className="quiet icon-button favorite" aria-label={t.favorite} title={t.favorite}
+    aria-pressed={active} onClick={change} disabled={disabled}><Star aria-hidden="true" /></button>;
+}
+
+export function FormSection({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
+  return <section className="form-section" id={id}><h3>{title}</h3>{children}</section>;
+}
+
 export function StoryInput({ value, change }: { value: StoryFields; change: (value: StoryFields) => void }) {
   return <>
-    <Fields value={value} onChange={change} fields={[
-      { key: 'title', label: t.title, required: true }, { key: 'aliases', label: t.alternate, type: 'lines' },
-      { key: 'summary', label: t.summary, type: 'long' }, { key: 'origin', label: t.origin },
-      { key: 'cultures', label: t.cultures, type: 'lines' },
-    ]} />
-    <label>{t.status}<select value={value.status} onChange={e => change({ ...value, status: e.target.value as StoryFields['status'] })}>
-      {Object.entries(t.statusNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select></label>
-    <label className="check"><input type="checkbox" checked={value.favorite}
-      onChange={e => change({ ...value, favorite: e.target.checked })} />{t.favorite}</label>
+    <FormSection id="grundinformationen" title={t.general}>
+      <div className="fields">
+        <Fields value={value} onChange={change} fields={[{ key: 'title', label: t.title, required: true }]} />
+        <div className="status-field"><label>{t.status}<select value={value.status} onChange={e => change({ ...value, status: e.target.value as StoryFields['status'] })}>
+          {Object.entries(t.statusNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <Favorite active={value.favorite} change={() => change({ ...value, favorite: !value.favorite })} /></div>
+      </div>
+      <Entries label={t.alternate} value={value.aliases} change={aliases => change({ ...value, aliases })} />
+      <Fields value={value} onChange={change} fields={[{ key: 'summary', label: t.summary, type: 'long' }]} />
+    </FormSection>
+    <FormSection id="einordnung" title={t.classification}>
+      <div className="fields">
+        <Fields value={value} onChange={change} fields={[{ key: 'origin', label: t.origin }]} />
+        <Entries label={t.cultures} value={value.cultures} change={cultures => change({ ...value, cultures })} />
+      </div>
+    </FormSection>
   </>;
-}
-
-export function Material({ content }: { content: string }) {
-  return <div className="literary">
-    {formattedLines(content).map(({ level, parts }, index) => {
-      if (!parts.length) return null;
-      const Tag = level === 1 ? 'h2' : level === 2 ? 'h3' : level === 3 ? 'h4' : 'p';
-      return <Tag key={index}>{parts.map(({ style, text }, part) => style === 'bold'
-        ? <strong key={part}>{text}</strong> : style === 'italic' ? <em key={part}>{text}</em> : text)}</Tag>;
-    })}
-    {!content.trim() && <p>{t.noText}</p>}
-  </div>;
-}
-
-export function TextEditor({ content, change }: { content: string; change: (content: string) => void }) {
-  const editor = useRef<HTMLTextAreaElement>(null);
-
-  function format(marker: string, heading = false) {
-    const field = editor.current;
-    if (!field) return;
-    const start = field.selectionStart;
-    const end = field.selectionEnd;
-    const line = start === 0 ? 0 : content.lastIndexOf('\n', start - 1) + 1;
-    const from = heading ? line : start;
-    const suffix = heading ? '' : marker;
-    const next = content.slice(0, from) + marker + content.slice(from, end) + suffix + content.slice(end);
-    if (next.length > 250000) return;
-    change(next);
-    requestAnimationFrame(() => {
-      field.focus();
-      field.setSelectionRange(start + marker.length, end + marker.length);
-    });
-  }
-
-  return <div className="text-editor">
-    <p>{t.formatHelp}</p>
-    <div className="actions" role="group" aria-label={t.formatting}>
-      <button type="button" className="quiet" onClick={() => format('# ', true)}>{t.heading}</button>
-      <button type="button" className="quiet" onClick={() => format('**')}>{t.bold}</button>
-      <button type="button" className="quiet" onClick={() => format('*')}>{t.italic}</button>
-    </div>
-    <label>{t.content}<textarea ref={editor} rows={12} maxLength={250000} value={content}
-      onChange={e => change(e.target.value)} /></label>
-    <details className="preview"><summary>{t.preview}</summary><Material content={content} /></details>
-  </div>;
 }
 
 function Citations({ value, change, sources }: { value: Citation[]; change: (items: Citation[]) => void; sources: Source[] }) {
@@ -103,7 +94,7 @@ function Citations({ value, change, sources }: { value: Citation[]; change: (ite
   }
   const [adding, setAdding] = useState(false);
   const available = sources.filter(source => !value.some(item => item.sourceId === source.id));
-  return <fieldset>
+  return <fieldset id="quellenangaben" tabIndex={-1}>
     <legend>{t.citations}</legend>
     {!value.length && <p>{t.unknown}</p>}
     {value.map((item, index) => <div className="citation" key={index}>
@@ -128,19 +119,40 @@ function Citations({ value, change, sources }: { value: Citation[]; change: (ite
   </fieldset>;
 }
 
-export function VersionInput({ value, change, sources }: { value: VersionFields; change: (value: VersionFields) => void; sources: Source[] }) {
+export function VersionInput({ value, change, sources, speed, disabled }: {
+  value: VersionFields; change: (value: VersionFields) => void; sources: Source[]; speed: number; disabled?: boolean;
+}) {
+  const duration = value.personalDurationSeconds ?? 0;
+  const minutes = Math.floor(duration / 60);
+  const seconds = duration % 60;
+  function setDuration(next: number) {
+    change({ ...value, personalDurationSeconds: Math.min(next, 86400) || null });
+  }
   return <>
-    <TextEditor content={value.content} change={content => change({ ...value, content })} />
-    <div className="fields">
-      <Fields value={value} onChange={change} fields={[
-        { key: 'title', label: t.version + ' · ' + t.title }, { key: 'language', label: t.language },
-        { key: 'translator', label: t.translator }, { key: 'adapter', label: t.adapter },
-        { key: 'origin', label: t.origin }, { key: 'personalDurationSeconds', label: t.duration, type: 'number' },
-      ]} />
-    </div>
-    <Citations value={value.sources} change={sources => change({ ...value, sources })} sources={sources} />
-    <label className="check"><input type="checkbox" checked={value.writtenTemplate}
-      onChange={e => change({ ...value, writtenTemplate: e.target.checked })} />{t.writtenTemplate}</label>
+    <FormSection id="fassung" title={t.edition}>
+      <div className="fields">
+        <Fields value={value} onChange={change} fields={[
+          { key: 'title', label: t.version + ' · ' + t.title }, { key: 'language', label: t.language },
+          { key: 'translator', label: t.translator }, { key: 'adapter', label: t.adapter },
+          { key: 'origin', label: t.origin },
+        ]} />
+        <fieldset className="duration-field">
+          <legend>{t.duration}</legend>
+          <label>{t.minutesLabel}<input type="number" min={0} max={1440} value={minutes || ''}
+            onChange={event => setDuration(Math.max(0, Math.trunc(event.target.valueAsNumber || 0)) * 60 + seconds)} /></label>
+          <label>{t.secondsLabel}<input type="number" min={0} max={59} value={seconds || ''}
+            onChange={event => setDuration(minutes * 60 + Math.max(0, Math.min(59, Math.trunc(event.target.valueAsNumber || 0))))} /></label>
+        </fieldset>
+      </div>
+      <Citations value={value.sources} change={sources => change({ ...value, sources })} sources={sources} />
+      <label className="check"><input type="checkbox" checked={value.writtenTemplate}
+        onChange={e => change({ ...value, writtenTemplate: e.target.checked })} />{t.writtenTemplate}</label>
+    </FormSection>
+    <FormSection id="maerchentext" title={t.content}>
+      <Suspense fallback={<p className="editor-loading" role="status">{strings.loading}</p>}>
+        <TextEditor content={value.content} change={content => change({ ...value, content })} speed={speed} disabled={disabled} />
+      </Suspense>
+    </FormSection>
   </>;
 }
 
@@ -161,12 +173,17 @@ export function SourceInput({ value, change, fixed }: { value: SourceFields; cha
   </>;
 }
 
-export function Images({ files, endpoint, refresh, disabled, onBusy, cover = false }: {
-  files: Attachment[]; endpoint?: string; refresh?: () => Promise<void>; disabled?: boolean; onBusy?: (value: boolean) => void; cover?: boolean;
+export function Images({ files, endpoint, refresh, disabled, onBusy, cover = false, reorder }: {
+  files: Attachment[]; endpoint?: string; refresh?: () => Promise<void>; disabled?: boolean;
+  onBusy?: (value: boolean) => void; cover?: boolean; reorder?: (ids: string[]) => Promise<unknown>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<Attachment>();
+  const [dragging, setDragging] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   async function action(work: () => Promise<unknown>) {
+    if (busy || disabled) return;
     setBusy(true);
     onBusy?.(true);
     setError('');
@@ -175,40 +192,70 @@ export function Images({ files, endpoint, refresh, disabled, onBusy, cover = fal
       await refresh?.();
     } catch (error) {
       setError(error instanceof Error ? error.message : t.saveError);
+      try { await refresh?.(); } catch { /* Keep the original error visible. */ }
     } finally {
       setBusy(false);
       onBusy?.(false);
     }
   }
-  function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const input = new FormData(form).get('file');
-    if (endpoint && input instanceof File && input.size) {
-      void action(async () => { await api(endpoint, 'POST', input); form.reset(); });
-    }
+  function upload(inputs: File[]) {
+    if (!endpoint || !inputs.length) return;
+    void action(async () => {
+      for (const input of cover ? inputs.slice(0, 1) : inputs) await api(endpoint, 'POST', input);
+    });
   }
-  return <section className="originals" aria-label={cover ? t.cover : t.originals}>
-    <h2>{cover ? t.cover : t.originals}</h2>
-    {!files.length && !cover && <p>{t.noOriginals}</p>}
-    {files.map(file => <figure key={file.id}>
-      <a href={attachmentUrl(file)} target="_blank" rel="noreferrer"><img src={attachmentUrl(file)} alt={file.name} loading="lazy" /></a>
-      <figcaption><a href={attachmentUrl(file, true)}>{t.originalDownload}</a>
-        {endpoint && <button type="button" className="quiet" disabled={disabled || busy}
-          onClick={() => { if (confirm(t.confirmImage(file.name))) void action(() => api('/attachments/' + file.id, 'DELETE')); }}>{t.removeImage}</button>}
+  function move(index: number, offset: number) {
+    if (!reorder) return;
+    const ids = files.map(file => file.id);
+    [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
+    void action(() => reorder(ids));
+  }
+  return <section className={'originals' + (cover ? ' cover-panel' : '')} id={cover ? undefined : 'originalseiten'} aria-label={cover ? t.cover : t.originals}>
+    <h3>{cover ? t.cover : t.originals}</h3>
+    {!files.length && !cover && <p className="metadata">{t.noOriginals}</p>}
+    {!!files.length && <div className="page-grid">{files.map((file, index) => <figure key={file.id}>
+      <button type="button" className="page-preview" aria-label={t.enlarge(file.name)} onClick={() => {
+        setPreview(file);
+        dialog.current?.showModal();
+      }}><img src={attachmentUrl(file)} alt={file.name} loading="lazy" /></button>
+      <figcaption>
+        <span>{file.name}</span>
+        <a href={attachmentUrl(file, true)}>{t.originalDownload}</a>
+        {endpoint && <div className="actions">
+          {reorder && <>
+            <button type="button" className="quiet icon-button" aria-label={t.moveUp} title={t.moveUp}
+              disabled={disabled || busy || index === 0} onClick={() => move(index, -1)}><ArrowUp aria-hidden="true" /></button>
+            <button type="button" className="quiet icon-button" aria-label={t.moveDown} title={t.moveDown}
+              disabled={disabled || busy || index === files.length - 1} onClick={() => move(index, 1)}><ArrowDown aria-hidden="true" /></button>
+          </>}
+          <button type="button" className="quiet icon-button" aria-label={t.removeImage} title={t.removeImage} disabled={disabled || busy}
+            onClick={() => { if (confirm(t.confirmImage(file.name))) void action(() => api('/attachments/' + file.id, 'DELETE')); }}><X aria-hidden="true" /></button>
+        </div>}
       </figcaption>
-    </figure>)}
-    {endpoint && (!cover || !files.length) && <form onSubmit={upload}>
-      <label>{t.selectFile}<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required disabled={disabled || busy} /></label>
+    </figure>)}</div>}
+    {endpoint && (!cover || !files.length) && <form className="drop-zone" data-dragging={dragging} onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      upload(new FormData(form).getAll('file').filter((item): item is File => item instanceof File && !!item.size));
+      form.reset();
+    }} onDragOver={event => { event.preventDefault(); if (!disabled && !busy) setDragging(true); }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={event => { event.preventDefault(); setDragging(false); if (!disabled && !busy) upload(Array.from(event.dataTransfer.files)); }}>
+      <div className="upload-caption"><Upload aria-hidden="true" />{t.dropImages}</div>
+      <label>{t.selectFile}<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required multiple={!cover} disabled={disabled || busy} /></label>
       <small>{t.uploadHelp}</small>
-      <button disabled={disabled || busy}>{t.upload}</button>
+      <button disabled={disabled || busy}>{cover ? t.upload : t.uploadPages}</button>
     </form>}
+    <dialog className="image-dialog" ref={dialog} aria-label={preview?.name} onClose={() => setPreview(undefined)}>
+      <button type="button" className="quiet icon-button" aria-label={t.close} onClick={() => dialog.current?.close()}><X aria-hidden="true" /></button>
+      {preview && <img src={attachmentUrl(preview)} alt={preview.name} />}
+    </dialog>
     {busy && <p role="status">{strings.loading}</p>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
 
-export function SaveForm({ children, save }: { children: ReactNode; save: () => Promise<void> }) {
+export function SaveForm({ children, save, cancel }: { children: ReactNode; save: () => Promise<void>; cancel: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: FormEvent) {
@@ -220,7 +267,11 @@ export function SaveForm({ children, save }: { children: ReactNode; save: () => 
     finally { setBusy(false); }
   }
   return <form onSubmit={submit} aria-busy={busy}>
-    <fieldset disabled={busy} className="form-body">{children}<button>{t.save}</button></fieldset>
-    {error && <p role="alert">{error}</p>}
+    <fieldset disabled={busy} className="form-body">{children}</fieldset>
+    <div className="form-actions">
+      {error && <p role="alert">{error}</p>}
+      <div className="actions"><a className="button quiet" href={'#' + cancel} aria-disabled={busy} onClick={event => { if (busy) event.preventDefault(); }}>{t.cancel}</a>
+        <button disabled={busy}>{busy ? t.saving : t.save}</button></div>
+    </div>
   </form>;
 }

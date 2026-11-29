@@ -1,17 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { storyFields, sourceFields, versionFields } from '@talera/domain';
+import { defaultReadingSpeed, storyFields, sourceFields, versionFields } from '@talera/domain';
 import type { Library, Source, SourceDetail, Story, StorySummary, Version } from '@talera/domain';
 import { allSources, api, attachmentUrl, useRemote } from './library-api.js';
 import type { Page } from './library-api.js';
-import { emptySource, emptyStory, emptyVersion, Images, Material, names, SaveForm, SourceInput, StoryInput, VersionInput } from './library-forms.js';
+import { emptySource, emptyStory, emptyVersion, Favorite, Images, names, SaveForm, SourceInput, StoryInput, VersionInput } from './library-forms.js';
 import { libraryText as t, strings } from './strings.js';
+
+import { Archive, BookOpen, BookOpenText, LibraryBig, ChevronLeft, ChevronRight, Ellipsis, FileText,
+  LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, Star, UserRound, X } from 'lucide-react';
+import { Material } from './material.js';
 
 const storyPath = (id: string) => '/stories/' + id;
 const versionPath = (storyId: string, id: string) => storyPath(storyId) + '/versions/' + id;
 const sourcePath = (id: string) => '/sources/' + id;
 const go = (path: string) => { window.location.hash = path; };
-const Link = ({ to, children }: { to: string; children: ReactNode }) => <a href={'#' + to}>{children}</a>;
+const Link = ({ to, children, className }: { to: string; children: ReactNode; className?: string }) =>
+  <a className={className} href={'#' + to}>{children}</a>;
+
+function CreateLink({ to, children }: { to: string; children: ReactNode }) {
+  return <Link to={to} className="button primary"><Plus aria-hidden="true" />{children}</Link>;
+}
+
+function useLayout(key: string) {
+  const [layout, setLayout] = useState(localStorage.getItem(key) === 'list' ? 'list' : 'cards');
+  return [layout, (value: string) => { setLayout(value); localStorage.setItem(key, value); }] as const;
+}
+
+function LayoutSwitch({ layout, setLayout }: { layout: string; setLayout: (value: string) => void }) {
+  return <div className="segmented" role="group" aria-label={t.view}>
+    <button className="quiet" aria-pressed={layout === 'cards'} onClick={() => setLayout('cards')}><LayoutGrid aria-hidden="true" />{t.cards}</button>
+    <button className="quiet" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List aria-hidden="true" />{t.list}</button>
+  </div>;
+}
 type Guard = (value: boolean) => void;
 
 function Remote<T>({ result, children }: { result: ReturnType<typeof useRemote<T>>; children: (data: T) => ReactNode }) {
@@ -21,7 +42,7 @@ function Remote<T>({ result, children }: { result: ReturnType<typeof useRemote<T
 }
 
 function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: {
-  endpoint: string; layout: string; empty: string; render: (item: T) => ReactNode;
+  endpoint: string; layout: string; empty: ReactNode; render: (item: T) => ReactNode;
 }) {
   const first = useRemote<Page<T>>(endpoint);
   const [extra, setExtra] = useState<Page<T>>();
@@ -43,7 +64,7 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: 
     const items = [...page.items, ...extra?.items ?? []];
     const next = (extra ?? page).nextOffset;
     return <>
-      {!items.length ? <p className="empty">{empty}</p> : <ul className={'catalog ' + layout}>
+      {!items.length ? <div className="empty">{empty}</div> : <ul className={'catalog ' + layout}>
         {items.map(item => <li key={item.id}>{render(item)}</li>)}
       </ul>}
       {error && <p role="alert">{error}</p>}
@@ -53,41 +74,69 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render }: 
 }
 
 function Stories({ archived }: { archived: boolean }) {
-  const [layout, setLayout] = useState(localStorage.getItem('talera-layout') === 'list' ? 'list' : 'cards');
+  const [layout, setLayout] = useLayout('talera-layout');
   return <>
-    <div className="section-head"><h2>{archived ? t.archive : t.all}</h2>
+    <div className="section-head page-head"><h2>{archived ? t.archive : t.all}</h2>
       <div className="actions">
-        {!archived && <Link to="/new-story">{t.newStory}</Link>}
-        <button className="quiet" aria-pressed={layout === 'cards'} onClick={() => { setLayout('cards'); localStorage.setItem('talera-layout', 'cards'); }}>{t.cards}</button>
-        <button className="quiet" aria-pressed={layout === 'list'} onClick={() => { setLayout('list'); localStorage.setItem('talera-layout', 'list'); }}>{t.list}</button>
+        <LayoutSwitch layout={layout} setLayout={setLayout} />
+        {!archived && <CreateLink to="/new-story">{t.newStory}</CreateLink>}
       </div>
     </div>
-    <Catalog<StorySummary> endpoint={'/stories?archived=' + archived} layout={layout} empty={t.onlyTitle} render={story => <>
+    <Catalog<StorySummary> endpoint={'/stories?archived=' + archived} layout={layout + ' story-catalog'} empty={<>
+      <BookOpen aria-hidden="true" /><h3>{t.onlyTitle}</h3>
+      <p>{archived ? t.archiveEmpty : t.storyEmpty}</p>
+    </>} render={story => <>
+      <div className="card-kicker"><span className="status-chip">{t.statusNames[story.status]}</span>
+        {story.favorite && <Star className="star-mark" role="img" aria-label={t.favorite} />}</div>
       <h3><Link to={storyPath(story.id)}>{story.title}</Link></h3>
-      <p className="metadata">{[t.statusNames[story.status], story.origin, ...story.cultures, story.favorite ? t.favorite : ''].filter(Boolean).join(' · ')}</p>
+      {(story.origin || story.cultures.length > 0) && <p className="metadata">{[story.origin, ...story.cultures].filter(Boolean).join(' · ')}</p>}
       {story.summary && <p className="excerpt">{story.summary}</p>}
-      <p className="metadata">{story.versionCount} {story.versionCount === 1 ? t.version : t.versions}{story.durationSeconds !== null && ' · ' + t.minutes(story.durationSeconds)}</p>
+      <p className="metadata card-footer">{story.versionCount} {story.versionCount === 1 ? t.version : t.versions}{story.durationSeconds !== null && ' · ' + t.minutes(story.durationSeconds)}</p>
     </>} />
   </>;
+}
+
+function BookCover({ source }: { source: Source }) {
+  return source.cover
+    ? <img className="book-cover" src={attachmentUrl(source.cover)} alt={t.cover} loading="lazy" />
+    : <div className="book-cover cover-placeholder" aria-hidden="true"><BookOpen /><span>{source.title}</span></div>;
 }
 
 function Sources({ books }: { books: boolean }) {
+  const [layout, setLayout] = useLayout(books ? 'talera-book-layout' : 'talera-source-layout');
+  const create = <CreateLink to={books ? '/new-book' : '/new-source'}>{books ? t.newBook : t.newSource}</CreateLink>;
   return <>
-    <div className="section-head"><h2>{books ? t.books : t.sources}</h2><Link to={books ? '/new-book' : '/new-source'}>{books ? t.newBook : t.newSource}</Link></div>
-    <Catalog<Source> endpoint={'/sources?books=' + books} layout="cards" empty={books ? t.noBooks : t.noSources} render={source => <>
-      {source.cover && <img className="cover" src={attachmentUrl(source.cover)} alt={t.cover} loading="lazy" />}
-      <h3><Link to={sourcePath(source.id)}>{names.source(source)}</Link></h3>
-      <p className="metadata">{[source.author, source.year, t.sourceTypes[source.type]].filter(Boolean).join(' · ')}</p>
+    <div className="section-head page-head"><h2>{books ? t.books : t.sources}</h2>
+      <div className="actions"><LayoutSwitch layout={layout} setLayout={setLayout} />{create}</div></div>
+    <Catalog<Source> endpoint={'/sources?books=' + books} layout={layout + (books ? ' book-catalog' : '')}
+      empty={<><BookOpen aria-hidden="true" /><h3>{books ? t.noBooks : t.noSources}</h3></>} render={source => <>
+      {books && <BookCover source={source} />}
+      <div className="book-info">
+        <h3><Link to={sourcePath(source.id)}>{names.source(source)}</Link></h3>
+        <p className="metadata">{[source.author || source.editor, source.year, !books && t.sourceTypes[source.type]].filter(Boolean).join(' · ')}</p>
+        <p className="metadata card-footer">{t.storyCount(source.storyCount)}</p>
+      </div>
     </>} />
   </>;
 }
 
-function StoryForm({ story, guard }: { story?: Story; guard: Guard }) {
+function FormNavigation({ story = false, version = false }: { story?: boolean; version?: boolean }) {
+  const sections = [...(story ? [['grundinformationen', t.general], ['einordnung', t.classification]] : []),
+    ...(version ? [['fassung', t.edition], ['maerchentext', t.content]] : [])];
+  return <div className="form-nav actions" role="group" aria-label={t.formSections}>{sections.map(([id, label]) =>
+    <button className="quiet" type="button" key={id} onClick={() => {
+      const section = document.getElementById(id);
+      section?.scrollIntoView({ block: 'start' });
+      section?.querySelector<HTMLElement>('input, [contenteditable]')?.focus({ preventScroll: true });
+    }}>{label}</button>)}</div>;
+}
+
+function StoryForm({ story, guard, speed }: { story?: Story; guard: Guard; speed: number }) {
   const [fields, setFields] = useState(story ? storyFields.strip().parse(story) : emptyStory);
   const [version, setVersion] = useState(emptyVersion);
   return <>
     <h2>{story ? t.edit + ' · ' + story.title : t.newStory}</h2>
-    <SaveForm save={async () => {
+    <SaveForm cancel={story ? storyPath(story.id) : "/"} save={async () => {
       const input = { ...fields, aliases: fields.aliases.filter(value => value.trim()), cultures: fields.cultures.filter(value => value.trim()) };
       const saved = story
         ? await api<Story>(storyPath(story.id), 'PUT', { story: input, revision: story.revision, preferredVersionId: story.preferredVersionId, archived: Boolean(story.archivedAt) })
@@ -95,9 +144,10 @@ function StoryForm({ story, guard }: { story?: Story; guard: Guard }) {
       guard(false);
       go(storyPath(saved.id));
     }}>
+      <FormNavigation story version={!story} />
       <StoryInput value={fields} change={value => { guard(true); setFields(value); }} />
-      {!story && <><h3>{t.firstVersion}</h3><SourceChoices>{sources =>
-        <VersionInput value={version} change={value => { guard(true); setVersion(value); }} sources={sources} />}
+      {!story && <><SourceChoices>{sources =>
+        <VersionInput value={version} speed={speed} change={value => { guard(true); setVersion(value); }} sources={sources} />}
       </SourceChoices></>}
     </SaveForm>
   </>;
@@ -130,96 +180,128 @@ function useAction() {
   return { run, busy, error: error && <p role="alert">{error}</p> };
 }
 
-function StoryDetail({ initial, selected }: { initial: Story; selected?: string }) {
+function StoryDetail({ initial, selected, guard }: { initial: Story; selected?: string; guard: Guard }) {
   const [story, setStory] = useState(initial);
+  const [fileBusy, setFileBusy] = useState(false);
   const action = useAction();
   const active = selected ?? story.preferredVersionId;
+  const summary = story.versions.find(version => version.id === active);
   const path = storyPath(story.id);
-  async function update(preferredVersionId: string, archived: boolean) {
-    setStory(await api<Story>(path, 'PUT', { story: storyFields.strip().parse(story), revision: story.revision, preferredVersionId, archived }));
+  const activePath = versionPath(story.id, active);
+  const disabled = action.busy || fileBusy;
+  useEffect(() => { guard(disabled); }, [disabled, guard]);
+  async function update(preferredVersionId: string, archived: boolean, favorite = story.favorite) {
+    setStory(await api<Story>(path, 'PUT', { story: { ...storyFields.strip().parse(story), favorite }, revision: story.revision, preferredVersionId, archived }));
   }
   return <>
-    <div className="story-head">
-      <p className="metadata">{[t.statusNames[story.status], story.origin, ...story.cultures, story.favorite ? t.favorite : '', story.archivedAt ? t.archive : ''].filter(Boolean).join(' · ')}</p>
-      <h2>{story.title}</h2>
+    <section className="story-head" aria-label={t.overview}>
+      <div className="card-kicker"><span className="status-chip">{t.statusNames[story.status]}</span>
+        {story.archivedAt && <span className="metadata">{t.archive}</span>}</div>
+      <div className="title-row"><h2>{story.title}</h2>
+        <Favorite active={story.favorite} disabled={disabled} change={() => void action.run(() => update(story.preferredVersionId, Boolean(story.archivedAt), !story.favorite))} />
+      </div>
+      <p className="metadata">{[story.origin, ...story.cultures, summary && t.words(summary.wordCount),
+        summary?.durationSeconds != null && t.minutes(summary.durationSeconds),
+        story.versionCount + ' ' + (story.versionCount === 1 ? t.version : t.versions)].filter(Boolean).join(' · ')}</p>
       {story.aliases.length > 0 && <p className="metadata">{story.aliases.join(' · ')}</p>}
       {story.summary && <p className="story-summary">{story.summary}</p>}
       <div className="actions">
-        <Link to={path + '/edit'}>{t.edit}</Link>
-        <button className="quiet" disabled={action.busy} onClick={() => void action.run(() => update(story.preferredVersionId, !story.archivedAt))}>
-          {story.archivedAt ? t.restoreStory : t.archiveStory}</button>
-        <button className="quiet destructive" disabled={action.busy} onClick={() => {
-          if (confirm(t.confirmDelete(story.title))) void action.run(async () => {
-            await api(path, 'DELETE', { revision: story.revision });
-            go(story.archivedAt ? '/archive' : '/');
-          });
-        }}>{t.delete}</button>
+        <Link className="button primary" to={activePath + '/read'}><BookOpen aria-hidden="true" />{t.read}</Link>
+        <Link className="button quiet" to={path + '/edit'}>{t.edit}</Link>
+        <details className="action-menu"><summary className="button quiet icon-button" aria-label={t.moreActions} title={t.moreActions}><Ellipsis aria-hidden="true" /></summary>
+          <div className="menu-panel">
+            <button className="quiet" disabled={disabled} onClick={event => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              void action.run(() => update(story.preferredVersionId, !story.archivedAt));
+            }}>{story.archivedAt ? t.restoreStory : t.archiveStory}</button>
+            <button className="quiet destructive" disabled={disabled} onClick={() => {
+              if (confirm(t.confirmDelete(story.title))) void action.run(async () => {
+                await api(path, 'DELETE', { revision: story.revision });
+                guard(false);
+                go(story.archivedAt ? '/archive' : '/');
+              });
+            }}>{t.delete}</button>
+          </div>
+        </details>
       </div>
-    </div>
+    </section>
     {action.error}
     <section className="version-index" aria-label={t.versions}>
       <div className="section-head"><h3>{t.versions}</h3><Link to={path + '/new-version'}>{t.newVersion}</Link></div>
       <ul className="version-links">
         {story.versions.map(version => <li key={version.id}><a aria-current={active === version.id ? 'page' : undefined}
-          href={'#' + versionPath(story.id, version.id)}>{names.version(version)}{version.id === story.preferredVersionId && ' · ' + t.preferred}</a></li>)}
+          href={'#' + versionPath(story.id, version.id)}>{names.version(version, story.title)}{version.id === story.preferredVersionId && ' · ' + t.preferred}</a></li>)}
       </ul>
     </section>
     <VersionDetail key={active} story={story} id={active} preferred={active === story.preferredVersionId}
-      disabled={action.busy} makePreferred={() => void action.run(() => update(active, Boolean(story.archivedAt)))} />
+      disabled={action.busy} onFileBusy={setFileBusy}
+      refreshStory={async () => setStory(await api<Story>(path))}
+      makePreferred={() => void action.run(() => update(active, Boolean(story.archivedAt)))} />
   </>;
 }
 
-function VersionDetail({ story, id, preferred, makePreferred, disabled }: {
+function VersionDetail({ story, id, preferred, makePreferred, disabled, onFileBusy, refreshStory }: {
   story: Story; id: string; preferred: boolean; makePreferred: () => void; disabled: boolean;
+  onFileBusy: (busy: boolean) => void; refreshStory: () => Promise<void>;
 }) {
   const path = versionPath(story.id, id);
   const result = useRemote<Version>(path);
-  return <Remote result={result}>{version => <section className="version-detail">
-    <div className="section-head"><h3>{names.version(version)}</h3>
-      <div className="actions">
-        <Link to={path + '/read'}>{t.read}</Link><Link to={path + '/edit'}>{t.edit + ' · ' + t.version}</Link>
-        {!preferred && <button className="quiet" disabled={disabled} onClick={makePreferred}>{t.makePreferred}</button>}
+  const [updated, setUpdated] = useState<Version>();
+  return <Remote result={result}>{initial => {
+    const version = updated ?? initial;
+    return <section className="version-detail" aria-label={t.version}>
+      <div className="section-head">{version.title && version.title !== story.title && <h3>{version.title}</h3>}
+        <div className="actions">
+          <Link to={path + '/edit'}>{t.edit + ' · ' + t.version}</Link>
+          {!preferred && <button className="quiet" disabled={disabled} onClick={makePreferred}>{t.makePreferred}</button>}
+        </div>
       </div>
-    </div>
-    <p className="metadata">{[t.words(version.wordCount), version.durationSeconds !== null ? t.minutes(version.durationSeconds) : '',
-      version.language, version.origin, version.translator && t.translator + ' · ' + version.translator,
-      version.adapter && t.adapter + ' · ' + version.adapter].filter(Boolean).join(' · ')}</p>
-    <div className="manuscript">
-      <div>
-        <section aria-label={t.citations}><h4>{t.citations}</h4>
-          {!version.sources.length ? <p>{t.unknown}</p> : <SourceChoices>{sources => <ul>{version.sources.map(citation => {
-            const source = sources.find(item => item.id === citation.sourceId);
-            return <li key={citation.sourceId}>
-              <Link to={sourcePath(citation.sourceId)}>{source ? names.source(source) : t.source}</Link>
-              {citation.pages && ' · ' + t.pages + ' ' + citation.pages}
-              {citation.detail && <p>{citation.detail}</p>}
-            </li>;
-          })}</ul>}</SourceChoices>}
-        </section>
-        <Material content={version.content} />
+      <p className="metadata">{[version.language, version.origin, version.translator && t.translator + ' · ' + version.translator,
+        version.adapter && t.adapter + ' · ' + version.adapter].filter(Boolean).join(' · ')}</p>
+      <div className="manuscript">
+        <div>
+          <section className="citation-panel" aria-label={t.citations}><h4>{t.citations}</h4>
+            {!version.sources.length ? <p>{t.unknown}</p> : <SourceChoices>{sources => <ul>{version.sources.map(citation => {
+              const source = sources.find(item => item.id === citation.sourceId);
+              return <li key={citation.sourceId}>
+                <Link to={sourcePath(citation.sourceId)}>{source ? names.source(source) : t.source}</Link>
+                {citation.pages && ' · ' + t.pages + ' ' + citation.pages}
+                {citation.detail && <p>{citation.detail}</p>}
+              </li>;
+            })}</ul>}</SourceChoices>}
+            <Link to={path + '/edit?bereich=fassung'}>{t.assignSource}</Link>
+          </section>
+          <Material content={version.content} />
+        </div>
+        <Images files={version.attachments} endpoint={path + '/attachments'} disabled={disabled} onBusy={onFileBusy}
+          reorder={ids => api(path + '/attachments/order', 'PUT', { ids, revision: version.revision })}
+          refresh={async () => { setUpdated(await api<Version>(path)); await refreshStory(); }} />
       </div>
-      <Images files={version.attachments} />
-    </div>
-  </section>}</Remote>;
+    </section>;
+  }}</Remote>;
 }
 
-function VersionNew({ storyId, guard }: { storyId: string; guard: Guard }) {
+function VersionNew({ storyId, guard, speed }: { storyId: string; guard: Guard; speed: number }) {
   const [fields, setFields] = useState(emptyVersion);
   return <>
     <h2>{t.newVersion}</h2>
-    <SaveForm save={async () => {
+    <SaveForm cancel={storyPath(storyId)} save={async () => {
       const version = await api<Version>(storyPath(storyId) + '/versions', 'POST', fields);
       guard(false);
       go(versionPath(storyId, version.id) + '/edit');
     }}>
-      <SourceChoices>{sources => <VersionInput value={fields} change={value => { guard(true); setFields(value); }} sources={sources} />}</SourceChoices>
+      <FormNavigation version />
+      <SourceChoices>{sources => <VersionInput value={fields} speed={speed} change={value => { guard(true); setFields(value); }} sources={sources} />}</SourceChoices>
     </SaveForm>
   </>;
 }
 
-function VersionEdit({ initial, storyId, guard }: { initial: Version; storyId: string; guard: Guard }) {
+function VersionEdit({ initial, storyId, storyTitle, guard, speed, jump }: {
+  initial: Version; storyId: string; storyTitle: string; guard: Guard; speed: number; jump: boolean;
+}) {
   const [saved, setSaved] = useState(initial);
   const [fields, setFields] = useState(() => versionFields.strip().parse(initial));
+  const [immediate, setImmediate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
   const [error, setError] = useState('');
@@ -233,13 +315,14 @@ function VersionEdit({ initial, storyId, guard }: { initial: Version; storyId: s
     if (!dirty || error || saving) return;
     const timer = setTimeout(() => {
       setSaving(true);
+      setImmediate(false);
       void api<Version>(path, 'PUT', { version: fields, revision: saved.revision })
         .then(version => { setSaved(version); setPersisted(changed); })
         .catch(error => setError(error instanceof Error ? error.message : t.saveError))
         .finally(() => setSaving(false));
-    }, 800);
+    }, immediate ? 0 : 800);
     return () => clearTimeout(timer);
-  }, [dirty, changed, fields, error, path, saved.revision, saving]);
+  }, [dirty, changed, fields, error, path, saved.revision, saving, immediate]);
 
   useEffect(() => { guard(dirty || saving || fileBusy); }, [guard, dirty, saving, fileBusy]);
 
@@ -251,15 +334,26 @@ function VersionEdit({ initial, storyId, guard }: { initial: Version; storyId: s
   }
 
   return <>
-    <div className="section-head"><h2>{t.edit} · {names.version(saved)}</h2>
-      <p role="status">{saving ? t.saving : dirty ? t.pending : t.saved}</p>
+    <div className="section-head"><h2>{t.edit} · {names.version(saved, storyTitle)}</h2>
     </div>
     {error && <div role="alert">{error} <button className="quiet" onClick={() => setError('')}>{strings.retry}</button></div>}
-    <div className="manuscript">
+    <div className="version-editor">
       <fieldset className="form-body" disabled={fileBusy || action.busy}>
-        <SourceChoices>{sources => <VersionInput value={fields} change={change} sources={sources} />}</SourceChoices>
+        <FormNavigation version />
+        <SourceChoices>{sources => <>
+          <VersionInput value={fields} speed={speed} change={change} sources={sources} disabled={fileBusy || action.busy} />
+          {jump && <FocusSection />}
+        </>}</SourceChoices>
+        <div className="form-actions actions">
+          <Link className="button quiet" to={path}>{dirty ? t.cancel : t.close}</Link>
+          <button type="button" disabled={!dirty || saving || fileBusy} onClick={() => {
+            setError(''); setImmediate(true);
+          }}>{t.save}</button>
+          <span className="metadata" role="status">{saving ? t.saving : dirty ? t.pending : t.saved}</span>
+        </div>
       </fieldset>
       <Images files={saved.attachments} endpoint={path + '/attachments'} disabled={dirty || saving || action.busy} onBusy={setFileBusy}
+        reorder={ids => api(path + '/attachments/order', 'PUT', { ids, revision: saved.revision })}
         refresh={async () => {
           const version = await api<Version>(path);
           setSaved(version);
@@ -267,8 +361,9 @@ function VersionEdit({ initial, storyId, guard }: { initial: Version; storyId: s
         }} />
     </div>
     <button className="quiet destructive" disabled={dirty || saving || fileBusy || action.busy} onClick={() => {
-      if (confirm(t.confirmDelete(names.version(saved)))) void action.run(async () => {
+      if (confirm(t.confirmDelete(names.version(saved, storyTitle)))) void action.run(async () => {
         await api(path, 'DELETE', { revision: saved.revision });
+        guard(false);
         go(storyPath(storyId));
       });
     }}>{t.delete}</button>
@@ -280,14 +375,14 @@ function SourceForm({ source, book, guard }: { source?: Source; book?: boolean; 
   const [fields, setFields] = useState(source ? sourceFields.strip().parse(source) : emptySource(book ? 'book' : 'other'));
   return <>
     <h2>{source ? t.edit + ' · ' + names.source(source) : book ? t.newBook : t.newSource}</h2>
-    <SaveForm save={async () => {
+    <SaveForm cancel={source ? sourcePath(source.id) : book ? '/books' : '/sources'} save={async () => {
       const saved = source
         ? await api<Source>(sourcePath(source.id), 'PUT', { source: fields, revision: source.revision })
         : await api<Source>('/sources', 'POST', fields);
       guard(false);
       go(sourcePath(saved.id));
     }}>
-      <SourceInput value={fields} change={value => { guard(true); setFields(value); }} fixed={Boolean(source)} />
+      <div className="form-section fields"><SourceInput value={fields} change={value => { guard(true); setFields(value); }} fixed={Boolean(source)} /></div>
     </SaveForm>
   </>;
 }
@@ -304,8 +399,8 @@ function SourceDisplay({ initial }: { initial: SourceDetail }) {
   return <>
     <p className="metadata">{t.sourceTypes[source.type]}</p>
     <h2>{names.source(source)}</h2>
-    <div className="manuscript">
-      <div>
+    <div className="source-details">
+      <div className="form-section">
         <dl>{metadata.filter(([, value]) => Boolean(value)).map(([label, value]) =>
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           {source.url && <div><dt>{t.url}</dt><dd><a href={source.url} target="_blank" rel="noreferrer">{source.url}</a></dd></div>}
@@ -319,7 +414,7 @@ function SourceDisplay({ initial }: { initial: SourceDetail }) {
           }}>{t.delete}</button>
         </div>
         {action.error}
-        <h3>{t.linkedStories}</h3>
+        <h3 className="linked-stories">{t.linkedStories}</h3>
         {source.stories.length ? <ul>{source.stories.map(story =>
           <li key={story.id}><Link to={storyPath(story.id)}>{story.title}</Link>{story.archivedAt && ' · ' + t.archive}</li>)}</ul>
           : <p>{t.noLinkedStories}</p>}
@@ -330,19 +425,26 @@ function SourceDisplay({ initial }: { initial: SourceDetail }) {
   </>;
 }
 
-function WithStory({ id, edit, selected, guard }: { id: string; edit?: boolean; selected?: string; guard: Guard }) {
+function WithStory({ id, edit, selected, guard, speed }: { id: string; edit?: boolean; selected?: string; guard: Guard; speed: number }) {
   const result = useRemote<Story>(storyPath(id));
-  return <Remote result={result}>{story => edit ? <StoryForm story={story} guard={guard} /> : <StoryDetail initial={story} selected={selected} />}</Remote>;
+  return <Remote result={result}>{story => edit ? <StoryForm story={story} guard={guard} speed={speed} /> : <StoryDetail initial={story} selected={selected} guard={guard} />}</Remote>;
 }
 
-function WithSource({ id, edit, guard }: { id: string; edit: boolean; guard: Guard }) {
-  const result = useRemote<SourceDetail>(sourcePath(id));
-  return <Remote result={result}>{source => edit ? <SourceForm source={source} guard={guard} /> : <SourceDisplay initial={source} />}</Remote>;
+function FocusSection() {
+  useEffect(() => {
+    const section = document.getElementById('quellenangaben');
+    section?.scrollIntoView({ block: 'start' });
+    section?.focus({ preventScroll: true });
+  }, []);
+  return null;
 }
 
-function WithVersion({ storyId, id, guard }: { storyId: string; id: string; guard: Guard }) {
+function WithVersion({ storyId, id, guard, speed, jump }: { storyId: string; id: string; guard: Guard; speed: number; jump: boolean }) {
   const result = useRemote<Version>(versionPath(storyId, id));
-  return <Remote result={result}>{version => <VersionEdit initial={version} storyId={storyId} guard={guard} />}</Remote>;
+  const story = useRemote<Story>(storyPath(storyId));
+  return <Remote result={story}>{story =>
+    <Remote result={result}>{version => <VersionEdit initial={version} storyId={storyId} storyTitle={story.title}
+      guard={guard} speed={speed} jump={jump} />}</Remote>}</Remote>;
 }
 
 function useTheme() {
@@ -361,20 +463,20 @@ function Theme({ value, change, reader }: { value: string; change: (value: strin
   </select></label>;
 }
 
-function Settings({ theme, change }: { theme: string; change: (value: string) => void }) {
+function Settings({ theme, change, onSpeed }: { theme: string; change: (value: string) => void; onSpeed: (speed: number) => void }) {
   const result = useRemote<{ speed: number }>('/reading-preferences');
   const [speed, setSpeed] = useState<number>();
   const action = useAction();
-  return <><h2>{t.settings}</h2><Theme value={theme} change={change} />
+  return <><h2>{t.settings}</h2><div className="settings-panel"><Theme value={theme} change={change} />
     <Remote result={result}>{preferences => <form onSubmit={event => {
       event.preventDefault();
-      void action.run(async () => { await api('/reading-preferences', 'PUT', { speed: speed ?? preferences.speed }); result.reload(); });
+      void action.run(async () => { const saved = await api<{ speed: number }>('/reading-preferences', 'PUT', { speed: speed ?? preferences.speed }); onSpeed(saved.speed); result.reload(); });
     }}>
       <label>{t.readingSpeed}<input type="number" required min={30} max={1000}
         value={speed ?? preferences.speed} onChange={event => setSpeed(event.target.valueAsNumber || undefined)} /></label>
       <button disabled={action.busy}>{t.save}</button>
     </form>}</Remote>
-    {action.error}
+    {action.error}</div>
   </>;
 }
 
@@ -419,6 +521,11 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   const dirty = useRef(false);
   const guard = useRef<Guard>(value => { dirty.current = value; }).current;
   const [theme, setTheme] = useTheme();
+  const preferences = useRemote<{ speed: number }>('/reading-preferences');
+  const [chosenSpeed, setChosenSpeed] = useState<number>();
+  const speed = chosenSpeed ?? preferences.data?.speed ?? defaultReadingSpeed;
+  const [collapsed, setCollapsed] = useState(localStorage.getItem('talera-sidebar') === 'collapsed');
+  const drawer = useRef<HTMLDialogElement>(null);
   const navigated = useRef(false);
   useEffect(() => {
     if (navigated.current) document.querySelector('main')?.focus({ preventScroll: true });
@@ -447,38 +554,88 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
       window.removeEventListener('beforeunload', unload);
     };
   }, [path]);
-  const [, section, id, sub, nestedId, mode] = path.split('/');
+  const [route, query] = path.split('?');
+  const [, section, id, sub, nestedId, mode] = route.split('/');
+  const currentSource = useRemote<SourceDetail>(section === 'sources' && id ? sourcePath(id) : null);
+  const inBooks = section === 'books' || section === 'new-book' || currentSource.data?.type === 'book';
   let view: ReactNode;
   if (section === 'stories' && sub === 'versions' && mode === 'read') {
     return <Reader key={path} storyId={id} id={nestedId} theme={theme} />;
   }
   if (section === 'stories' && id) {
-    if (sub === 'versions' && mode === 'edit') view = <WithVersion storyId={id} id={nestedId} guard={guard} />;
-    else if (sub === 'new-version') view = <VersionNew storyId={id} guard={guard} />;
-    else view = <WithStory id={id} edit={sub === 'edit'} selected={sub === 'versions' ? nestedId : undefined} guard={guard} />;
-  } else if (section === 'sources' && id) view = <WithSource id={id} edit={sub === 'edit'} guard={guard} />;
-  else if (section === 'new-story') view = <StoryForm guard={guard} />;
+    if (sub === 'versions' && mode === 'edit') view = <WithVersion storyId={id} id={nestedId} guard={guard} speed={speed} jump={query === "bereich=fassung"} />;
+    else if (sub === 'new-version') view = <VersionNew storyId={id} guard={guard} speed={speed} />;
+    else view = <WithStory id={id} edit={sub === 'edit'} selected={sub === 'versions' ? nestedId : undefined} guard={guard} speed={speed} />;
+  } else if (section === 'sources' && id) view = <Remote result={currentSource}>{source =>
+    sub === 'edit' ? <SourceForm source={source} guard={guard} /> : <SourceDisplay initial={source} />
+  }</Remote>;
+  else if (section === 'new-story') view = <StoryForm guard={guard} speed={speed} />;
   else if (section === 'new-book' || section === 'new-source') view = <SourceForm book={section === 'new-book'} guard={guard} />;
-  else if (section === 'settings') view = <Settings theme={theme} change={setTheme} />;
+  else if (section === 'settings') view = <Settings theme={theme} change={setTheme} onSpeed={setChosenSpeed} />;
   else if (section === 'books' || section === 'sources') view = <Sources books={section === 'books'} />;
   else view = <Stories archived={section === 'archive'} />;
-  const navigation = [['/', t.all], ['/books', t.books], ['/sources', t.sources], ['/archive', t.archive], ['/settings', t.settings]];
+  const groups = [
+    { label: t.library, links: [
+      ['/', t.all, BookOpenText, route === '/' || section === 'stories' || section === 'new-story'],
+      ['/archive', t.archive, Archive, section === 'archive'],
+    ] as const },
+    { label: t.sourcesGroup, links: [
+      ['/books', t.books, LibraryBig, inBooks],
+      ['/sources', t.sources, FileText, !inBooks && (section === 'sources' || section === 'new-source')],
+    ] as const },
+  ];
+  function navigation(mobile = false) {
+    const close = () => { if (mobile) drawer.current?.close(); };
+    return <nav className="sidebar-nav" aria-label={library.name}>
+      {groups.map(group => <div className="nav-group" key={group.label}>
+        <p>{group.label}</p>
+        {group.links.map(([href, label, Icon, active]) => <a key={href} aria-current={active ? 'page' : undefined}
+          href={'#' + href} aria-label={label} title={label} onClick={close}><Icon aria-hidden="true" /><span>{label}</span></a>)}
+      </div>)}
+      <div className="nav-group nav-bottom">
+        <p>{t.account}</p>
+        <a aria-current={section === 'settings' ? 'page' : undefined} href="#/settings" aria-label={t.settings} title={t.settings} onClick={close}>
+          <SettingsIcon aria-hidden="true" /><span>{t.settings}</span></a>
+        <button className="quiet" disabled={busy} aria-label={strings.logout} title={strings.logout} onClick={() => {
+          if (!dirty.current || confirm(t.unsaved)) { close(); logout(); }
+        }}><LogOut aria-hidden="true" /><span>{strings.logout}</span></button>
+      </div>
+    </nav>;
+  }
   const back = section === 'stories' && id ? sub === 'versions' && nestedId && mode === 'edit'
     ? versionPath(id, nestedId) : sub ? storyPath(id) : '/'
-    : section === 'sources' && id ? sub === 'edit' ? sourcePath(id) : '/sources'
+    : section === 'sources' && id ? sub === 'edit' ? sourcePath(id) : inBooks ? '/books' : '/sources'
     : section === 'new-book' ? '/books' : section === 'new-source' ? '/sources' : '/';
-  return <div className="library-shell">
-    <header className="library-header">
+  return <div className="library-shell" data-collapsed={collapsed}>
+    <aside className="sidebar">
+      <div className="sidebar-brand">
+        <a className="wordmark" href="#/">{strings.brand}</a>
+        <button type="button" className="quiet icon-button" aria-label={collapsed ? t.expand : t.collapse}
+          title={collapsed ? t.expand : t.collapse} aria-expanded={!collapsed} onClick={() => {
+            setCollapsed(!collapsed);
+            localStorage.setItem('talera-sidebar', collapsed ? 'expanded' : 'collapsed');
+          }}>{collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button>
+      </div>
+      {navigation()}
+    </aside>
+    <header className="mobile-header">
+      <button className="quiet icon-button" aria-label={t.navigation} onClick={() => drawer.current?.showModal()}><Menu aria-hidden="true" /></button>
       <a className="wordmark" href="#/">{strings.brand}</a>
-      <nav aria-label={library.name}>{navigation.map(([href, label]) =>
-        <a key={href} aria-current={path === href ? 'page' : undefined} href={'#' + href}>{label}</a>)}</nav>
-      <button className="quiet" disabled={busy} onClick={() => {
-        if (!dirty.current || confirm(t.unsaved)) logout();
-      }}>{strings.logout}</button>
     </header>
+    <dialog className="nav-drawer" ref={drawer} aria-label={t.navigation} onClick={event => {
+      if (event.target === event.currentTarget) drawer.current?.close();
+    }}>
+      <div className="sidebar-brand">
+        <a className="wordmark" href="#/" onClick={() => drawer.current?.close()}>{strings.brand}</a>
+        <button className="quiet icon-button" aria-label={t.close} onClick={() => drawer.current?.close()}><X aria-hidden="true" /></button>
+      </div>
+      {navigation(true)}
+    </dialog>
     <main className="library-content" key={path} tabIndex={-1}>
-      <h1>{library.name}</h1>
-      {!navigation.some(([href]) => href === path) && <p className="back"><Link to={back}>{t.back}</Link></p>}
+      <div className="workspace-head">
+        <h1><UserRound aria-hidden="true" />{library.name}</h1>
+        {!['/', '/archive', '/books', '/sources', '/settings'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
+      </div>
       {view}
     </main>
   </div>;

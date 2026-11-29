@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { id, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
+import { attachmentOrder, id, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
 import type { Actor } from '@talera/domain';
 import { sessionActor, sessionToken } from './auth.js';
 import { LibraryError, withLibrary } from './library.js';
@@ -22,6 +22,7 @@ const storyQuery = z.strictObject({ offset: paging, archived: z.enum(['true', 'f
 const sourceQuery = z.strictObject({ offset: paging, books: z.enum(['true', 'false']).optional() });
 const attachmentQuery = z.strictObject({ download: z.enum(['1']).optional() });
 const json = { bodyLimit: 3_000_000 };
+const manuscript = { bodyLimit: 20_000_000 };
 const binary = { bodyLimit: uploadLimit, config: { rateLimit: { max: 45, timeWindow: '1 minute' } } };
 
 function parse<T>(schema: z.ZodType<T>, input: unknown) {
@@ -87,7 +88,7 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     const query = parse(storyQuery, request.query);
     return page(await run(request, false, service => service.stories(query.archived === 'true', query.offset)), query.offset);
   });
-  app.post(stories, json, async (request, reply) => {
+  app.post(stories, manuscript, async (request, reply) => {
     const input = parse(storyCreate, request.body);
     return reply.code(201).send(await run(request, true, service => service.createStory(input.story, input.version)));
   });
@@ -105,7 +106,7 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     await run(request, true, service => service.deleteStory(storyId, parse(deleteInput, request.body).revision));
     return reply.code(204).send();
   });
-  app.post(versions, json, async (request, reply) => {
+  app.post(versions, manuscript, async (request, reply) => {
     const { storyId } = parse(storyParams, request.params);
     const input = parse(versionFields, request.body);
     return reply.code(201).send(await run(request, true, service => service.createVersion(storyId, input)));
@@ -114,7 +115,7 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     const { storyId, versionId } = parse(versionParams, request.params);
     return run(request, false, service => service.version(storyId, versionId));
   });
-  app.put(version, json, async request => {
+  app.put(version, manuscript, async request => {
     const { storyId, versionId } = parse(versionParams, request.params);
     const input = parse(versionUpdate, request.body);
     return run(request, true, service => service.updateVersion(storyId, versionId, input.version, input.revision));
@@ -158,6 +159,11 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     }
   }
 
+  app.put(version + '/attachments/order', async request => {
+    const { storyId, versionId } = parse(versionParams, request.params);
+    const { ids, revision } = parse(attachmentOrder, request.body);
+    return run(request, true, service => service.reorderAttachments(storyId, versionId, ids, revision));
+  });
   app.post(version + '/attachments', binary, async (request, reply) =>
     reply.code(201).send(await upload(request, parse(versionParams, request.params))));
   app.post(source + '/cover', binary, async (request, reply) =>

@@ -50,21 +50,33 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await page.getByRole('link', { name: 'Alle Märchen' }).click();
   await section.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await section.getByRole('textbox', { name: 'Titel', exact: true }).fill(story);
-  await section.getByLabel('Märchentext').fill('Kapitelfixture');
-  await section.getByRole('button', { name: 'Überschrift' }).click();
-  await expect(section.getByLabel('Märchentext')).toHaveValue('# Kapitelfixture');
-  await section.getByLabel('Märchentext').fill('# Kapitelfixture\n**Formatfixture** *Kursivfixture*\n<img src="x">');
+  const editor = section.getByRole('textbox', { name: 'Märchentext' });
+  await editor.fill('Kapitelfixture');
+  await section.getByLabel('Überschrift').selectOption('1');
+  await expect(editor.locator('h1')).toHaveText('Kapitelfixture');
+  await editor.press('End');
+  await editor.press('Enter');
+  await section.getByRole('button', { name: 'Fett', exact: true }).click();
+  await page.keyboard.insertText('Formatfixture');
+  await section.getByRole('button', { name: 'Fett', exact: true }).click();
+  await page.keyboard.insertText(' ');
+  await section.getByRole('button', { name: 'Kursiv', exact: true }).click();
+  await page.keyboard.insertText('Kursivfixture');
+  await section.getByRole('button', { name: 'Kursiv', exact: true }).click();
+  await editor.press('Enter');
+  await page.keyboard.insertText('<img src="x">');
   await section.getByRole('textbox', { name: 'Fassung · Titel' }).fill('Fixture Erstfassung');
   await section.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(section.getByRole('heading', { name: story })).toBeVisible();
   await expect(section.getByText('Unbekannte Quelle', { exact: true })).toBeVisible();
   await expect(section.getByRole('heading', { name: 'Kapitelfixture' })).toBeVisible();
   await expect(section.getByText('<img src="x">', { exact: true })).toBeVisible();
-  await expect(section.getByRole('img')).toHaveCount(0);
+  await expect(section.locator('.literary img')).toHaveCount(0);
 
   await section.getByRole('link', { name: 'Bearbeiten · Fassung' }).click();
+  await expect(editor).toBeVisible();
   await section.getByLabel('Bild auswählen').setInputFiles({ name: 'seite.png', mimeType: 'image/png', buffer: fixturePng });
-  await section.getByRole('button', { name: 'Bild hochladen' }).click();
+  await section.getByRole('button', { name: 'Originalseiten hochladen' }).click();
   await expect(section.getByRole('img', { name: 'seite.png' })).toBeVisible();
   const download = section.getByRole('link', { name: 'Original herunterladen' });
   const response = await page.request.get((await download.getAttribute('href')));
@@ -73,10 +85,14 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await section.getByRole('button', { name: 'Quellenangabe hinzufügen' }).click();
   await section.getByLabel('Quellenangabe hinzufügen').selectOption({ label: book + ' · Buch' });
   await section.getByLabel('Seiten', { exact: true }).fill('12–15');
-  await section.getByLabel('Märchentext').fill('# Kapitelfixture\n**Gespeichertfixture** *Kursivfixture*');
+  await editor.locator('strong').click();
+  await editor.press('Home');
+  for (let i = 0; i < 'Formatfixture'.length; i++) await editor.press('Shift+ArrowRight');
+  await page.keyboard.insertText('Gespeichertfixture');
+  await expect(editor.locator('strong')).toHaveText('Gespeichertfixture');
   await expect(section.getByRole('status').filter({ hasText: /^Gespeichert$/ })).toBeVisible();
   await page.reload();
-  await expect(section.getByLabel('Märchentext')).toHaveValue('# Kapitelfixture\n**Gespeichertfixture** *Kursivfixture*');
+  await expect(editor.locator('strong')).toHaveText('Gespeichertfixture');
   await expect(section.getByLabel('Seiten', { exact: true })).toHaveValue('12–15');
   await expect(section.getByRole('img', { name: 'seite.png' })).toBeVisible();
   await section.getByRole('link', { name: 'Zurück' }).click();
@@ -139,15 +155,22 @@ test('Metadaten bearbeiten und Märchen auf Mobilbreite archivieren, wiederherst
   await section.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(section.getByRole('heading', { name: title })).toBeVisible();
   await section.getByRole('link', { name: 'Bearbeiten', exact: true }).click();
-  await section.getByLabel('Alternativtitel (einer pro Zeile)').fill('Fixture Alternativtitel');
+  await section.getByRole('group', { name: 'Alternativtitel' }).getByRole('button', { name: 'Hinzufügen' }).click();
+  await section.getByLabel('Alternativtitel 1').fill('Fixture Alternativtitel');
   await section.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(section.getByText('Fixture Alternativtitel')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  const menu = section.getByLabel('Weitere Aktionen');
+  await menu.click();
   await section.getByRole('button', { name: 'Archivieren' }).click();
+  await menu.click();
   await expect(section.getByRole('button', { name: 'Wiederherstellen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Navigation' }).click();
   await page.getByRole('link', { name: 'Archiv', exact: true }).click();
   await section.getByRole('link', { name: title }).click();
+  await menu.click();
   await section.getByRole('button', { name: 'Wiederherstellen' }).click();
+  await menu.click();
   await expect(section.getByRole('button', { name: 'Archivieren' })).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await section.getByRole('button', { name: 'Endgültig löschen' }).click();
@@ -173,7 +196,7 @@ test('Autosave meldet Konflikte und ein zweites Konto kann private Anhänge nich
   const { id } = await upload.json();
   await page.goto('/#' + route + '/edit');
   const editor = main.getByLabel('Märchentext');
-  await expect(editor).toHaveValue('Fixture Ausgangstext');
+  await expect(editor).toHaveText('Fixture Ausgangstext');
   const current = await (await page.request.get('/api/v1' + route)).json();
   const concurrent = await page.request.put('/api/v1' + route, {
     headers, data: { revision: current.revision, version: { content: 'Fixture konkurrierende Änderung' } },
@@ -181,14 +204,14 @@ test('Autosave meldet Konflikte und ein zweites Konto kann private Anhänge nich
   expect(concurrent.ok()).toBeTruthy();
   await editor.fill('Fixture ungespeicherte Eingabe');
   await expect(main.getByRole('alert')).toContainText('inzwischen geändert');
-  await expect(editor).toHaveValue('Fixture ungespeicherte Eingabe');
+  await expect(editor).toHaveText('Fixture ungespeicherte Eingabe');
 
   await Promise.all([
     page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
     page.getByRole('link', { name: 'Alle Märchen' }).click(),
   ]);
   await expect(page).toHaveURL(url => url.hash === '#' + route + '/edit');
-  await expect(editor).toHaveValue('Fixture ungespeicherte Eingabe');
+  await expect(editor).toHaveText('Fixture ungespeicherte Eingabe');
   await Promise.all([
     page.waitForEvent('dialog').then(dialog => dialog.accept()),
     page.getByRole('button', { name: 'Abmelden' }).click(),

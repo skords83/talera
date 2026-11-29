@@ -19,8 +19,24 @@ export const storyFields = z.strictObject({
 export const citation = z.strictObject({ sourceId: id, pages: short, detail: notes });
 export const citations = z.array(citation).max(30)
   .refine(items => new Set(items.map(item => item.sourceId)).size === items.length);
+const richInline = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('text'), text: text(250000).refine(Boolean),
+    marks: z.array(z.strictObject({ type: z.enum(['bold', 'italic', 'underline']) })).max(3).optional() }),
+  z.strictObject({ type: z.literal('hardBreak') }),
+]);
+const richBlock = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('paragraph'), content: z.array(richInline).optional() }),
+  z.strictObject({ type: z.literal('heading'), attrs: z.strictObject({ level: z.int().min(1).max(3) }),
+    content: z.array(richInline).optional() }),
+]);
+export const richDocument = z.strictObject({ type: z.literal('doc'), content: z.array(z.union([
+  richBlock, z.strictObject({ type: z.literal('blockquote'), content: z.array(richBlock).min(1) }),
+])).min(1).max(250001) });
+export type RichDocument = z.infer<typeof richDocument>;
+export const attachmentOrder = z.strictObject({ revision, ids: z.array(id).min(1).max(50)
+  .refine(ids => new Set(ids).size === ids.length) });
 export const versionFields = z.strictObject({
-  title: short, content: text(250000).default(''), language: short,
+  title: short, content: z.union([text(250000), richDocument.refine(doc => plainText(doc).length <= 250000)]).default(''), language: short,
   translator: short, adapter: short, origin: short,
   writtenTemplate: z.boolean().default(false),
   personalDurationSeconds: z.int().min(1).max(86400).nullable().default(null),
@@ -49,7 +65,7 @@ export type Story = StorySummary & { versions: VersionSummary[] };
 export type Attachment = { id: string; name: string; size: number; mime: string };
 export type Version = VersionFields & VersionSummary & { attachments: Attachment[] };
 export type Source = SourceFields & {
-  id: string; revision: number; cover: Attachment | null;
+  id: string; revision: number; cover: Attachment | null; storyCount: number;
 };
 export type SourceDetail = Source & { stories: { id: string; title: string; archivedAt: string | null }[] };
 
@@ -62,7 +78,7 @@ export function formattedLines(content: string) {
     const heading = /^(#{1,3})[ \t]+/.exec(line);
     const value = heading ? line.slice(heading[0].length) : line;
     const parts = value.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).filter(Boolean).map(part => {
-      const style = part.startsWith('**') && part.endsWith('**') && part.length > 4 ? 'bold'
+      const style: 'bold' | 'italic' | 'text' = part.startsWith('**') && part.endsWith('**') && part.length > 4 ? 'bold'
         : part.startsWith('*') && part.endsWith('*') && part.length > 2 ? 'italic' : 'text';
       const marker = style === 'bold' ? 2 : style === 'italic' ? 1 : 0;
       return { style, text: marker ? part.slice(marker, -marker) : part };
@@ -71,6 +87,14 @@ export function formattedLines(content: string) {
   });
 }
 
-export function plainText(content: string) {
+export function wordCount(content: VersionFields['content']) {
+  return plainText(content).match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+}
+
+export function plainText(content: string | RichDocument) {
+  if (typeof content !== 'string') {
+    return content.content.flatMap(block => block.type === 'blockquote' ? block.content : [block])
+      .map(block => block.content?.map(inline => inline.type === 'text' ? inline.text : '\n').join('') ?? '').join('\n');
+  }
   return formattedLines(content).map(line => line.parts.map(part => part.text).join('')).join('\n');
 }
