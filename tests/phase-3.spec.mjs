@@ -110,19 +110,24 @@ test('Tablet und Smartphone öffnen und schließen den Filterdialog per Tastatur
 test('Schlagwortverwaltung legt an, benennt um und führt mit einem vorhandenen Schlagwort zusammen', async ({ page }) => {
   await signIn(page);
   await page.getByRole('navigation').getByRole('link', { name: 'Schlagwörter', exact: true }).click();
-  const add = catalog(page).locator('form').first();
+  await catalog(page).getByRole('button', { name: 'Schlagwort anlegen' }).click();
+  const add = page.getByRole('dialog', { name: 'Schlagwort anlegen' });
   await add.getByLabel('Name').fill('Fixture Wintermotiv');
   await add.getByLabel('Gruppe').selectOption({ label: 'Themen' });
   await add.getByRole('button', { name: 'Anlegen' }).click();
   const row = catalog(page).locator('.management-list > li').filter({ hasText: 'Fixture Wintermotiv' });
+  await row.getByLabel('Aktionen für „Fixture Wintermotiv“').click();
   await row.getByRole('button', { name: 'Bearbeiten' }).click();
-  await row.getByLabel('Name').fill('Fixture Wintersuche');
-  await row.getByRole('button', { name: 'Speichern' }).click();
+  const edit = page.getByRole('dialog', { name: 'Eintrag bearbeiten' });
+  await edit.getByLabel('Name').fill('Fixture Wintersuche');
+  await edit.getByRole('button', { name: 'Speichern' }).click();
   const updated = catalog(page).locator('.management-list > li').filter({ hasText: 'Fixture Wintersuche' });
+  await updated.getByLabel('Aktionen für „Fixture Wintersuche“').click();
   await updated.getByRole('button', { name: 'Bearbeiten' }).click();
-  await updated.getByLabel('Ziel-Schlagwort').selectOption({ label: 'Themen / Heimkehr' });
+  await edit.getByLabel('Ziel-Schlagwort').selectOption({ label: 'Themen / Heimkehr' });
   page.once('dialog', dialog => dialog.accept());
-  await updated.getByRole('button', { name: 'Zusammenführen' }).click();
+  await edit.getByRole('button', { name: 'Zusammenführen' }).click();
+  await expect(edit).toBeHidden();
   await expect(updated).toHaveCount(0);
   await page.goto('/#/new-story');
   const tags = catalog(page).locator('#einordnung').getByRole('group', { name: 'Schlagwörter', exact: true });
@@ -144,10 +149,12 @@ test('Sammlungen lassen sich zuordnen, automatisch filtern, bearbeiten und lösc
   await page.goto('/#/collections/' + manual.id);
   await expect(statement(page)).toHaveText('1 Märchen gefunden');
   await link(page, 'Sammlung bearbeiten').click();
+  await expect(catalog(page).getByRole('heading', { name: 'Sammlung bearbeiten' })).toBeVisible();
   await page.getByLabel('Name').fill('Persönlicher Testlesestapel');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(catalog(page).getByRole('heading', { name: 'Persönlicher Testlesestapel' })).toBeVisible();
   await link(page, 'Sammlung bearbeiten').click();
+  await expect(catalog(page).getByRole('heading', { name: 'Sammlung bearbeiten' })).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Löschen', exact: true }).click();
   await expect(catalog(page).getByRole('heading', { name: 'Meine Sammlungen' })).toBeVisible();
@@ -155,12 +162,14 @@ test('Sammlungen lassen sich zuordnen, automatisch filtern, bearbeiten und lösc
   await link(page, dynamic.name).click();
   await expect(link(page, 'Die Laterne am Fjord')).toBeVisible();
   await link(page, 'Sammlung bearbeiten').click();
+  await expect(catalog(page).getByRole('heading', { name: 'Sammlung bearbeiten' })).toBeVisible();
   await catalog(page).getByRole('checkbox', { name: 'Vorgemerkt' }).uncheck();
   await catalog(page).getByRole('checkbox', { name: 'Im Repertoire' }).check();
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(link(page, 'Tannenzweige im Schnee')).toBeVisible();
   await expect(link(page, 'Die Laterne am Fjord')).toHaveCount(0);
   await link(page, 'Sammlung bearbeiten').click();
+  await expect(catalog(page).getByRole('heading', { name: 'Sammlung bearbeiten' })).toBeVisible();
   await catalog(page).getByRole('checkbox', { name: 'Im Repertoire' }).uncheck();
   await catalog(page).getByRole('checkbox', { name: 'Vorgemerkt' }).check();
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
@@ -207,14 +216,14 @@ test('Abnahmebilder für Katalog, Herkunft und Sammlungen in beiden Farbschemata
       await expect(statement(page)).toHaveText('2 Märchen gefunden');
       await capture('katalog-' + device + '-' + theme);
       await page.goto('/#/taxonomy/origin');
-      await expect(catalog(page).getByRole('list').getByText('Europa / Nordeuropa / Norwegen', { exact: true })).toBeVisible();
+      await expect(catalog(page).locator('.origin-tree').getByText('Norwegen', { exact: true })).toBeVisible();
       await capture('herkunft-' + device + '-' + theme);
       await page.goto('/#/collections');
       await expect(link(page, 'Für den nächsten Erzählabend')).toBeVisible();
       await capture('sammlungen-' + device + '-' + theme);
       if (device === 'desktop') {
         await page.goto('/#/taxonomy/tag');
-        await expect(catalog(page).getByRole('list').getByText('Themen / Heimkehr', { exact: true })).toBeVisible();
+        await expect(catalog(page).locator('details').filter({ has: page.locator('summary').getByText('Themen') }).getByText('Heimkehr', { exact: true })).toBeVisible();
         await capture('schlagwoerter-desktop-' + theme);
       }
       if (device === 'tablet') {

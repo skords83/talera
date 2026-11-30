@@ -64,7 +64,7 @@ export type VersionSummary = {
 };
 export type StorySummary = StoryFields & {
   id: string; preferredVersionId: string; archivedAt: string | null; revision: number;
-  versionCount: number; durationSeconds: number | null;
+  versionCount: number; durationSeconds: number | null; durationMeasured: boolean;
   matchingVersions?: { id: string; title: string }[];
 };
 export type Story = StorySummary & { versions: VersionSummary[] };

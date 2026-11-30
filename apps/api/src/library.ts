@@ -4,7 +4,7 @@ import { catalogFilter, defaultReadingSpeed, plainText, wordCount } from '@taler
 import type { Actor, Attachment, Citation, Source, SourceDetail, SourceFields, Story, StoryFields, StorySummary, Version, VersionFields, VersionSummary } from '@talera/domain';
 import { transaction } from './database.js';
 import { catalogQuery, OrganizationService, parseSavedFilter, termIds } from './organization.js';
-import type { CatalogFilter } from '@talera/domain';
+import type { CatalogFilter, Collection } from '@talera/domain';
 
 export class LibraryError extends Error {
   constructor(readonly statusCode: number, readonly code: string) {
@@ -28,7 +28,7 @@ const versionSummary = `v.id, v.title, v.revision, v.word_count AS "wordCount", 
 const storySummary = `s.id, s.title, s.aliases, s.summary, s.origin, s.cultures, s.status, s.favorite,
   s.preferred_version_id AS "preferredVersionId", s.archived_at AS "archivedAt", s.revision,
   (SELECT count(*)::int FROM versions i WHERE i.library_id = s.library_id AND i.story_id = s.id) AS "versionCount",
-  ${duration} AS "durationSeconds", ${termIds('story', 's')}`;
+  ${duration} AS "durationSeconds", (v.personal_duration_seconds IS NOT NULL) AS "durationMeasured", ${termIds('story', 's')}`;
 const storyJoins = `JOIN versions v ON v.library_id = s.library_id AND v.id = s.preferred_version_id ${preferenceJoin}`;
 const attachmentFields = 'id, original_name AS name, size, mime';
 const sourceSummary = `s.id, s.type, s.title, s.author, s.editor, s.collector, s.publisher, s.isbn, s.year,
@@ -68,12 +68,42 @@ class LibraryService {
     archived, offset);
   }
 
-  async catalog(archived: boolean, offset: number, input: CatalogFilter | undefined, collectionId?: string) {
-    const selected = collectionId ? await this.organization.collection(collectionId) : undefined;
+  private async catalogCriteria(input?: CatalogFilter, selected?: Collection, reservedParameters = 3) {
     const filter = input ?? catalogFilter.parse({});
     const sort = !input && selected?.filter ? parseSavedFilter(selected.filter) : filter;
-    const collections = filter.collections.length ? await this.organization.collections() : [];
-    const query = catalogQuery(filter, selected, collections, duration, sort);
+    return catalogQuery(filter, selected, filter.collections.length ? await this.organization.collections() : [], duration, sort, reservedParameters);
+  }
+
+  private async countCatalog(archived: boolean, input?: CatalogFilter, selected?: Collection) {
+    const query = await this.catalogCriteria(input, selected, 2);
+    const withClause = query.ctes.length ? 'WITH RECURSIVE ' + query.ctes.join(',') : '';
+    const [row] = await this.rows<{ total: number }>(`${withClause}
+      SELECT count(*)::int AS total FROM stories s ${storyJoins}
+      WHERE s.library_id=$1 AND (s.archived_at IS NOT NULL)=$2 AND ${query.condition}`,
+    archived, ...query.values);
+    return row.total;
+  }
+
+  async catalogCount(archived: boolean, input?: CatalogFilter, collectionId?: string) {
+    const selected = collectionId ? await this.organization.collection(collectionId) : undefined;
+    return { total: await this.countCatalog(archived, input, selected) };
+  }
+
+  async collectionCounts() {
+    const collections = await this.organization.collections();
+    const manual = await this.rows<{ id: string; total: number }>(`SELECT m.collection_id AS id, count(*)::int AS total
+      FROM collection_stories m JOIN stories s ON s.library_id=m.library_id AND s.id=m.story_id
+      WHERE m.library_id=$1 AND s.archived_at IS NULL GROUP BY m.collection_id`);
+    const totals = new Map(manual.map(item => [item.id, item.total]));
+    for (const collection of collections) {
+      if (collection.filter) totals.set(collection.id, await this.countCatalog(false, undefined, collection));
+    }
+    return Object.fromEntries(collections.map(collection => [collection.id, totals.get(collection.id) ?? 0]));
+  }
+
+  async catalog(archived: boolean, offset: number, input: CatalogFilter | undefined, collectionId?: string) {
+    const selected = collectionId ? await this.organization.collection(collectionId) : undefined;
+    const query = await this.catalogCriteria(input, selected);
     const order = `sort_value ${query.direction} NULLS LAST, id`;
     const [page] = await this.rows<{ items: StorySummary[]; total: number }>(`
       WITH RECURSIVE ${[...query.ctes, `matched AS MATERIALIZED (

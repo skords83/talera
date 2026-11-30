@@ -4,6 +4,7 @@
 2. **Bibliothek:** Märchen, Fassungen, Quellen/Bücher, Anhänge, Editor und Lesen. Abnahme: mehrere Fassungen, unbekannte Quelle, spätere Zuordnung, Buch ohne Märchen. [Umsetzung und Nachweis](docs/phase-2.md).
    - **2.1 Design und Benutzerführung:** Anwendungsshell, Kataloge, Aufnahme, Märchen- und Buchdetails, WYSIWYG-Editor und sortierbare Originalseiten. Umsetzung und lokale Prüfung dokumentiert. Die gestalterische Abnahme steht vor dem nächsten Deployment aus. [Abnahmeunterlagen](docs/phase-2.1.md).
 3. **Organisation:** Tag-Gruppen, Hierarchien, Volltext, Filter, Favoriten, Status, manuelle/dynamische Sammlungen. Abnahme: kombinierte Filter, Nachfahren, Merge, gespeicherte Filter. [Umsetzung und lokale Abnahme](docs/phase-3.md).
+   - **3.1 Bibliotheksoberfläche:** Herkunftsbaum, kompakter Katalog, Filterdialog mit Live-Trefferzahl, Sammlungskarten und gruppierte Schlagwortverwaltung. [Umsetzung und lokale Abnahme](docs/phase-3.1.md)
 4. **Posteingang und MCP:** Fotoaufnahme, Entwürfe, Veröffentlichung, Tools und Auth. Abnahme: vollständiger Importworkflow, Duplikatvorschläge, Rechte- und Konflikttests. MCP-Protokoll bereits in Phase 1 als Architekturgrenze berücksichtigen.
 5. **PWA und Offline:** responsive UI, Installierbarkeit, Lesedownloads, Aktualisierung und Löschung. Abnahme: Offline-Test im Browser, Logout löscht lokale Daten.
 6. **Release:** Sicherheitsprüfung, Accessibility, Backup/Restore, Traefik-Beispiel, Betriebsdoku, End-to-End-Tests. Keine Freigabe ohne nachgewiesenen Restore und Kernworkflow.

@@ -1,0 +1,44 @@
+# Phase 3.1 · Bibliotheksoberfläche
+
+Aufbauend auf [Phase 3](phase-3.md) verwendet der Katalog die vorhandene Palette, die lokal geladenen Schriften Lora und Inter und die Wortmarke. In der Kartenansicht tragen Titel und Kurzbeschreibung die visuelle Hierarchie. Herkunft und Kulturkreise stehen zusammen, Schlagwörter und Fassungsdaten in eigenen Zeilen. Die Dauer stammt aus der bevorzugten Fassung und ist als gemessen oder geschätzt gekennzeichnet. Der Favoritenschalter auf der Karte verwendet dieselbe revisionsgeprüfte Speicherung wie das Märchendetail.
+
+Herkunftsverwaltung und Filter teilen eine hierarchische Darstellung mit Tastaturbedienung und Suchpfaden. Historische Angaben sind als ungeprüft erkennbar. Die Verwaltung von Herkunft und Schlagwörtern verwendet Kontextaktionen und Dialoge. Die Schlagwort-Tabs führen zwischen Begriffen und Gruppen. Der Filterdialog behält die Auswahl beim Schließen und zeigt dieselbe Gesamtzahl wie der Katalog. Auf dem Smartphone erscheint die erste Karte bei den geprüften Größen in der oberen Bildschirmhälfte.
+
+Sammlungskarten zeigen Typ und Anzahl aktiver Märchen. Die Vorschau im Editor verwendet dieselbe Abfrage wie der Katalog. Der Editor behält die gespeicherten Filter beim Umbenennen bei. Aufbau, Zusammenführung und Löschen verwenden die bestehenden bibliotheksgebundenen Schreiboperationen. Phase 3.1 benötigt keine Schema- oder Konfigurationsmigration.
+
+## Responsive Abnahme
+
+Die Aufnahmen zeigen eine separate Testbibliothek mit 240 synthetischen Märchen, 22 Sammlungen, langen Titeln und Herkunftsnamen sowie umfangreichen Schlagwortgruppen. Die Filteraufnahmen kombinieren Herkunft und Status. Acht Ansichten wurden auf fünf Viewports im Hell- und Dunkelmodus geprüft. Die 26 [Aufnahmen aus Phase 3](phase-3.md#lokale-abnahme) ermöglichen den Vorher-nachher-Vergleich.
+
+| Ansicht | 360 × 800 | 390 × 844 | 834 × 1112 | 1440 × 1000 | 1920 × 1080 |
+|---|---|---|---|---|---|
+| Karten | [Hell](screenshots/phase-3.1/karten-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/karten-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/karten-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/karten-smartphone-dark.png) | [Hell](screenshots/phase-3.1/karten-tablet-light.png) · [Dunkel](screenshots/phase-3.1/karten-tablet-dark.png) | [Hell](screenshots/phase-3.1/karten-desktop-light.png) · [Dunkel](screenshots/phase-3.1/karten-desktop-dark.png) | [Hell](screenshots/phase-3.1/karten-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/karten-desktop-gross-dark.png) |
+| Liste | [Hell](screenshots/phase-3.1/liste-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/liste-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/liste-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/liste-smartphone-dark.png) | [Hell](screenshots/phase-3.1/liste-tablet-light.png) · [Dunkel](screenshots/phase-3.1/liste-tablet-dark.png) | [Hell](screenshots/phase-3.1/liste-desktop-light.png) · [Dunkel](screenshots/phase-3.1/liste-desktop-dark.png) | [Hell](screenshots/phase-3.1/liste-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/liste-desktop-gross-dark.png) |
+| Filter | [Hell](screenshots/phase-3.1/filter-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/filter-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/filter-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/filter-smartphone-dark.png) | [Hell](screenshots/phase-3.1/filter-tablet-light.png) · [Dunkel](screenshots/phase-3.1/filter-tablet-dark.png) | [Hell](screenshots/phase-3.1/filter-desktop-light.png) · [Dunkel](screenshots/phase-3.1/filter-desktop-dark.png) | [Hell](screenshots/phase-3.1/filter-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/filter-desktop-gross-dark.png) |
+| Herkunft | [Hell](screenshots/phase-3.1/herkunft-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/herkunft-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/herkunft-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/herkunft-smartphone-dark.png) | [Hell](screenshots/phase-3.1/herkunft-tablet-light.png) · [Dunkel](screenshots/phase-3.1/herkunft-tablet-dark.png) | [Hell](screenshots/phase-3.1/herkunft-desktop-light.png) · [Dunkel](screenshots/phase-3.1/herkunft-desktop-dark.png) | [Hell](screenshots/phase-3.1/herkunft-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/herkunft-desktop-gross-dark.png) |
+| Schlagwörter | [Hell](screenshots/phase-3.1/schlagwoerter-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/schlagwoerter-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/schlagwoerter-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/schlagwoerter-smartphone-dark.png) | [Hell](screenshots/phase-3.1/schlagwoerter-tablet-light.png) · [Dunkel](screenshots/phase-3.1/schlagwoerter-tablet-dark.png) | [Hell](screenshots/phase-3.1/schlagwoerter-desktop-light.png) · [Dunkel](screenshots/phase-3.1/schlagwoerter-desktop-dark.png) | [Hell](screenshots/phase-3.1/schlagwoerter-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/schlagwoerter-desktop-gross-dark.png) |
+| Sammlungen | [Hell](screenshots/phase-3.1/sammlungen-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/sammlungen-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/sammlungen-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/sammlungen-smartphone-dark.png) | [Hell](screenshots/phase-3.1/sammlungen-tablet-light.png) · [Dunkel](screenshots/phase-3.1/sammlungen-tablet-dark.png) | [Hell](screenshots/phase-3.1/sammlungen-desktop-light.png) · [Dunkel](screenshots/phase-3.1/sammlungen-desktop-dark.png) | [Hell](screenshots/phase-3.1/sammlungen-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/sammlungen-desktop-gross-dark.png) |
+| Dynamische Sammlung bearbeiten | [Hell](screenshots/phase-3.1/sammlung-bearbeiten-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/sammlung-bearbeiten-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/sammlung-bearbeiten-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/sammlung-bearbeiten-smartphone-dark.png) | [Hell](screenshots/phase-3.1/sammlung-bearbeiten-tablet-light.png) · [Dunkel](screenshots/phase-3.1/sammlung-bearbeiten-tablet-dark.png) | [Hell](screenshots/phase-3.1/sammlung-bearbeiten-desktop-light.png) · [Dunkel](screenshots/phase-3.1/sammlung-bearbeiten-desktop-dark.png) | [Hell](screenshots/phase-3.1/sammlung-bearbeiten-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/sammlung-bearbeiten-desktop-gross-dark.png) |
+| Regionsdialog | [Hell](screenshots/phase-3.1/dialog-smartphone-kompakt-light.png) · [Dunkel](screenshots/phase-3.1/dialog-smartphone-kompakt-dark.png) | [Hell](screenshots/phase-3.1/dialog-smartphone-light.png) · [Dunkel](screenshots/phase-3.1/dialog-smartphone-dark.png) | [Hell](screenshots/phase-3.1/dialog-tablet-light.png) · [Dunkel](screenshots/phase-3.1/dialog-tablet-dark.png) | [Hell](screenshots/phase-3.1/dialog-desktop-light.png) · [Dunkel](screenshots/phase-3.1/dialog-desktop-dark.png) | [Hell](screenshots/phase-3.1/dialog-desktop-gross-light.png) · [Dunkel](screenshots/phase-3.1/dialog-desktop-gross-dark.png) |
+
+Die Bilder lassen sich mit folgendem Befehl in einem eigenen Ausgabeordner neu erzeugen. Die Datenbank muss wie im [README](../README.md#entwicklung-und-tests) separat für Tests konfiguriert sein.
+
+```bash
+TALERA_PHASE31_SCREENSHOTS_DIR=docs/screenshots/phase-3.1 \
+  npm run test:browser -- tests/phase-31.spec.mjs
+```
+
+## Technische Abnahme
+
+Lokal geprüft mit Node 24.22.3, PostgreSQL 17.12 und Chromium 159.0.8154.6.
+
+- `npm run lint` und `npm run build` erfolgreich. Vite meldete die bekannten Bündelungshinweise zu Lucide, Zod und Tiptap.
+- `npm test` mit 19 erfolgreichen Tests deckt unter anderem Katalogzählung, Filterkombinationen, Archivgrenzen, Zusammenführung und Mandantentrennung ab.
+- `npm run test:browser` mit 18 erfolgreichen Tests prüft die bisherigen Arbeitsabläufe sowie Herkunftssuche, Unterregionen, Touch-Filter, Sammlungskarten, Fokusführung und responsive Darstellung.
+- `TALERA_CONTAINER_ENGINE=podman npm run test:persistence` bestätigte die Persistenz nach Container-Neuerstellung und den Restore in einer getrennten Datenbank.
+
+## Grenzen der Abnahme
+
+Die Oberfläche zeigt exakte Gesamtzahlen. Einzelne Filteroptionen erhalten keine eigenen Trefferzahlen. Die Zählung dynamischer Sammlungen benötigt je gespeicherter Definition eine Katalogzählung. Bei wesentlich mehr dynamischen Sammlungen als im Testbestand bleibt die Laufzeit zu messen.
+
+Der Browsernachweis umfasst Chromium, emulierte Touch-Eingabe, Tastatur und einen gemessenen Platzhalterkontrast von mindestens 4,5:1 in beiden Farbschemata. Eine vollständige Konformitätsprüfung mit assistiven Technologien steht aus. [WCAG 2.2](https://www.w3.org/TR/WCAG22/)

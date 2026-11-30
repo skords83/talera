@@ -43,3 +43,11 @@ Die [technische Dokumentation und Abnahmebilder](docs/phase-2.1.md) ergänzen di
 Der Märchenkatalog zeigt ab 75 rem eine einklappbare Filterspalte zwischen Hauptnavigation und Ergebnissen. Darunter öffnet „Filter“ einen modalen Dialog mit Escape-Bedienung und Fokusrückgabe. Ausklappbare Filtergruppen, Suchfelder in langen Optionenlisten und einzeln entfernbare Chips halten die Trefferansicht kompakt. Die Karten und Listen verwenden die Schriften, Farbwerte und Grundgestaltung aus Phase 2.1.
 
 Favoriten, die drei Statusansichten und „Meine Sammlungen“ sind direkt in der Navigation. Sammlungen bleiben über eine durchsuchbare Übersichtsseite erreichbar. Schlagwörter, Herkunft und Kulturkreise haben eigene Verwaltungsansichten. Die Aufnahme und Fassungsbearbeitung bieten vorhandene Einträge als durchsuchbare Vorschläge an. Geografische Hierarchiepfade und Hinweise auf ungeprüfte Altangaben sind sichtbar. [Abnahmebilder](docs/phase-3.md)
+
+## Umsetzung in Phase 3.1
+
+Der Katalog bündelt Suche, Sortierung und Ansicht über den Ergebnissen. Auf Smartphones stehen Seitenüberschrift und Aufnahme nebeneinander. Karten stellen den Titel in Lora in den Mittelpunkt. Herkunft und Kulturkreise stehen bei der Einordnung, thematische Schlagwörter bei den weiteren Angaben. Der Kartenlink deckt die ganze Karte ab. Favoritenschalter, Verweise auf weitere Fassungen und die Aktionen der Sammlungskarten bleiben eigenständig fokussierbar.
+
+Herkunftsverwaltung und Filter nutzen denselben ausklappbaren Baum. Die Suche zeigt die passenden Zweige mit ihrem Kontext. Schlagwörter stehen unter aufklappbaren Gruppennamen mit Anzahl. Anlage und Bearbeitung öffnen sich als native Dialoge. Im mobilen Filterdialog bleiben Kopf und Fuß sichtbar, während der Inhalt scrollt. Die Schaltfläche im Fuß zeigt die aktuelle Trefferzahl und schließt den Dialog. Filter wirken sofort und bleiben beim erneuten Öffnen ausgewählt.
+
+Platzhalter nutzen den vorhandenen Text-Token für sekundäre Informationen mit voller Deckkraft. Die Abnahme umfasst Tastaturfokus, Touch und beide Farbschemata. [Abnahmebilder und Prüfumfang](docs/phase-3.1.md)

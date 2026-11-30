@@ -10,7 +10,7 @@ import { ActiveFilters, ClassificationText, emptyFilter, Filters, SortControls, 
 import type { FilterOptions } from './organization-controls.js';
 import { CollectionsView, StoryCollections, TaxonomyView } from './organization-views.js';
 
-import { Archive, Bookmark, BookOpen, BookOpenCheck, BookOpenText, Layers, LibraryBig, ChevronLeft, ChevronRight, Ellipsis, FileText,
+import { Archive, Bookmark, BookOpen, Clock3, BookOpenCheck, BookOpenText, Layers, LibraryBig, ChevronLeft, ChevronRight, Ellipsis, FileText,
   LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, SlidersHorizontal, Star, Tags, Globe, Users, Folder, UserRound, X } from 'lucide-react';
 import { Material } from './material.js';
 
@@ -30,10 +30,10 @@ function useLayout(key: string) {
   return [layout, (value: string) => { setLayout(value); localStorage.setItem(key, value); }] as const;
 }
 
-function LayoutSwitch({ layout, setLayout }: { layout: string; setLayout: (value: string) => void }) {
-  return <div className="segmented" role="group" aria-label={t.view}>
-    <button className="quiet" aria-pressed={layout === 'cards'} onClick={() => setLayout('cards')}><LayoutGrid aria-hidden="true" />{t.cards}</button>
-    <button className="quiet" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List aria-hidden="true" />{t.list}</button>
+function LayoutSwitch({ layout, setLayout, compact }: { layout: string; setLayout: (value: string) => void; compact?: boolean }) {
+  return <div className={compact ? 'segmented compact-switch' : 'segmented'} role="group" aria-label={t.view}>
+    <button className="quiet" aria-label={t.cards} title={t.cards} aria-pressed={layout === 'cards'} onClick={() => setLayout('cards')}><LayoutGrid aria-hidden="true" />{!compact && t.cards}</button>
+    <button className="quiet" aria-label={t.list} title={t.list} aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List aria-hidden="true" />{!compact && t.list}</button>
   </div>;
 }
 type Guard = (value: boolean) => void;
@@ -44,12 +44,13 @@ function Remote<T>({ result, children }: { result: ReturnType<typeof useRemote<T
   return children(result.data);
 }
 
-function Catalog<T extends { id: string }>({ endpoint, layout, empty, render, input, count }: {
+type CatalogPage<T> = Page<T> & { total?: number };
+
+function Catalog<T extends { id: string }>({ endpoint, layout, empty, render, input, count, result }: {
   endpoint: string; layout: string; empty: ReactNode; render: (item: T) => ReactNode;
-  input?: object; count?: (total: number) => string;
+  input?: object; count?: (total: number) => string; result?: ReturnType<typeof useRemote<CatalogPage<T>>>;
 }) {
-  type Result = Page<T> & { total?: number };
-  const first = useRemote<Result>(endpoint, input ? JSON.stringify(input) : undefined);
+  const first = useRemote<CatalogPage<T>>(result ? null : endpoint, input ? JSON.stringify(input) : undefined);
   const [extra, setExtra] = useState<Page<T>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -58,8 +59,8 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render, in
     setError('');
     try {
       const next = input
-        ? await api<Result>(endpoint, 'POST', { ...input, offset })
-        : await api<Result>(endpoint + (endpoint.includes('?') ? '&' : '?') + 'offset=' + offset);
+        ? await api<CatalogPage<T>>(endpoint, 'POST', { ...input, offset })
+        : await api<CatalogPage<T>>(endpoint + (endpoint.includes('?') ? '&' : '?') + 'offset=' + offset);
       setExtra({ items: [...extra?.items ?? [], ...next.items], nextOffset: next.nextOffset });
     } catch {
       setError(t.loadError);
@@ -67,7 +68,7 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render, in
       setBusy(false);
     }
   }
-  return <Remote result={first}>{page => {
+  return <Remote result={result ?? first}>{page => {
     const items = [...page.items, ...extra?.items ?? []];
     const next = (extra ?? page).nextOffset;
     return <>
@@ -79,6 +80,24 @@ function Catalog<T extends { id: string }>({ endpoint, layout, empty, render, in
       {next !== null && <button disabled={busy} onClick={() => void more(next)}>{busy ? strings.loading : t.more}</button>}
     </>;
   }}</Remote>;
+}
+
+function updateStory(story: StorySummary, preferredVersionId: string, archived: boolean, favorite: boolean) {
+  return api<Story>(storyPath(story.id), 'PUT', {
+    story: { ...storyFields.strip().parse(story), favorite }, revision: story.revision, preferredVersionId, archived,
+  });
+}
+
+function CardFavorite({ initial, refresh }: { initial: StorySummary; refresh?: () => void }) {
+  const [story, setStory] = useState(initial);
+  const action = useAction();
+  return <div className="card-favorite">
+    <Favorite active={story.favorite} label={o.storyFavorite(story.title)} disabled={action.busy} change={() => void action.run(async () => {
+      setStory(await updateStory(story, story.preferredVersionId, Boolean(story.archivedAt), !story.favorite));
+      refresh?.();
+    })} />
+    {action.error}
+  </div>;
 }
 
 function Stories({ archived, status, favorite, collectionId }: {
@@ -100,9 +119,11 @@ function StoryResults({ archived, status, favorite, collection, options }: {
     ...emptyFilter, sort: collection?.filter?.criteria.sort ?? 'title', descending: collection?.filter?.criteria.descending ?? false,
   }));
   const [query, setQuery] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const [wideOpen, setWideOpen] = useState(localStorage.getItem('talera-filters') !== 'collapsed');
   const dialog = useRef<HTMLDialogElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   useEffect(() => {
     const timer = window.setTimeout(() => setFilter(previous => ({ ...previous, q: query })), 220);
     return () => window.clearTimeout(timer);
@@ -115,10 +136,20 @@ function StoryResults({ archived, status, favorite, collection, options }: {
     ...filter, statuses: status ? [status] : filter.statuses, favorite: favorite || filter.favorite,
   });
   const input = { archived, filter: criteria.data, collectionId: collection?.id };
+  const serializedInput = JSON.stringify(input);
+  const results = useRemote<CatalogPage<StorySummary>>(criteria.success ? '/catalog/search' : null, serializedInput);
   const filtered = Boolean(filter.q || filter.statuses.length || filter.favorite || filter.origins.length || filter.cultures.length ||
-    filter.tags.length || filter.sources.length || filter.unknownSource || filter.collections.length || filter.unknownDuration ||
+    filter.tags.length || filter.themesAll || filter.sources.length || filter.unknownSource || filter.collections.length || filter.unknownDuration ||
     filter.minDuration !== undefined || filter.maxDuration !== undefined);
-  const termNames = new Map(options.terms.map(term => [term.id, term.name]));
+  const termNames = new Map(options.terms.map(term => [term.id, term]));
+  const favoriteAffectsResults = filter.favorite || favorite || collection?.filter?.criteria.favorite
+    || filter.collections.length > 0 || filter.sort === 'updated';
+  function refreshFavorite() {
+    if (!favoriteAffectsResults) return;
+    searchInput.current?.focus({ preventScroll: true });
+    setCatalogRevision(revision => revision + 1);
+    results.reload();
+  }
   const controls = <Filters filter={filter} change={change} options={options} fixedStatus={Boolean(status)} fixedFavorite={favorite} />;
   return <div className={'story-workspace' + (wideOpen ? ' filters-expanded' : '')}>
     {wideOpen && <aside className="catalog-filters" aria-label={o.filters}>
@@ -137,53 +168,74 @@ function StoryResults({ archived, status, favorite, collection, options }: {
         <div className="section-head"><h3>{o.filters}</h3>
           <button type="button" className="quiet icon-button" aria-label={t.close} onClick={() => dialog.current?.close()}><X aria-hidden="true" /></button>
         </div>
-        {dialogOpen && controls}
+        <div className="filter-dialog-scroll">{dialogOpen && controls}</div>
+        <div className="filter-dialog-footer">
+          {criteria.success ? results.error && <p role="alert">{results.error} <button type="button" onClick={results.reload}>{strings.retry}</button></p>
+            : <p role="alert">{t.errors.INVALID_INPUT}</p>}
+          <div className="actions">
+            <button type="button" className="quiet" onClick={() => {
+              setQuery('');
+              change({ ...emptyFilter, sort: filter.sort, descending: filter.descending });
+            }}>{o.resetPanel}</button>
+            <button type="button" className="primary" aria-live="polite" disabled={results.data?.total === undefined}
+              onClick={() => dialog.current?.close()}>
+              {results.data?.total === undefined ? strings.loading : o.showStories(results.data.total)}
+            </button>
+          </div>
+        </div>
       </div>
     </dialog>
     <section className="story-results">
       <div className="section-head page-head"><h2>{collection?.name ?? (archived ? t.archive : status ? t.statusNames[status] : favorite ? o.favorites : t.all)}</h2>
-        <div className="actions">
-          <LayoutSwitch layout={layout} setLayout={setLayout} />
-          {collection ? <Link className="button quiet" to={'/collections/' + collection.id + '/edit'}>{o.editCollection}</Link>
-            : !archived && <CreateLink to="/new-story">{t.newStory}</CreateLink>}
-        </div>
+        {collection ? <Link className="button quiet" to={'/collections/' + collection.id + '/edit'}>{o.editCollection}</Link>
+            : !archived && <a className="button primary story-create" href="#/new-story" aria-label={t.newStory} title={t.newStory}>
+              <Plus aria-hidden="true" /><span className="create-full">{t.newStory}</span><span className="create-compact">{o.shortStory}</span>
+            </a>}
       </div>
       <div className="catalog-toolbar">
-        <label>{o.search}<input type="search" placeholder={o.searchPlaceholder} value={query} maxLength={160}
-          onChange={event => setQuery(event.target.value)} /></label>
-        <div className="actions">
+        <input ref={searchInput} type="search" aria-label={o.search} placeholder={o.search} value={query} maxLength={160}
+          onChange={event => setQuery(event.target.value)} />
+        <div className="actions catalog-tools">
           {!wideOpen && <button type="button" id="show-catalog-filters" className="desktop-filter-toggle"
             onClick={() => {
               setWideOpen(true);
               localStorage.setItem('talera-filters', 'expanded');
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.catalog-filters button')?.focus());
             }}><SlidersHorizontal aria-hidden="true" />{o.openFilters}</button>}
-          <button type="button" className="mobile-filter-toggle" aria-haspopup="dialog" onClick={() => {
+          <button type="button" className="mobile-filter-toggle" data-active={filtered} aria-haspopup="dialog" aria-expanded={dialogOpen} onClick={() => {
             setDialogOpen(true);
             dialog.current?.showModal();
           }}><SlidersHorizontal aria-hidden="true" />{o.filters}</button>
           <SortControls filter={filter} change={change} />
+          <LayoutSwitch layout={layout} setLayout={setLayout} compact />
         </div>
       </div>
       <ActiveFilters filter={filter} change={change} options={options} />
-      {criteria.success ? <Catalog<StorySummary> key={JSON.stringify(input)} endpoint="/catalog/search" input={input}
+      {criteria.success ? <Catalog<StorySummary> key={serializedInput + catalogRevision} endpoint="/catalog/search" input={input} result={results}
         count={o.results} layout={layout + ' story-catalog'} empty={<>
           <BookOpen aria-hidden="true" /><h3>{t.onlyTitle}</h3>
           <p>{filtered ? o.filterEmpty : archived ? t.archiveEmpty : collection ? o.empty : t.storyEmpty}</p>
         </>} render={story => {
-          const ids = [...story.originIds ?? [], ...story.cultureIds ?? [], ...story.tagIds ?? []];
-          const descriptions = ids.flatMap(id => termNames.get(id) ?? []);
-          const description = descriptions.slice(0, 4).join(' · ') + (descriptions.length > 4 ? ' · ' + o.additionalTerms(descriptions.length - 4) : '');
+          const geography = [...story.originIds ?? [], ...story.cultureIds ?? []].flatMap(id => {
+            const term = termNames.get(id);
+            return term ? [term.name + (term.unclassified ? ' (' + o.unclassified + ')' : '')] : [];
+          });
+          const tags = (story.tagIds ?? []).flatMap(id => termNames.get(id)?.name ?? []);
           return <>
             <div className="card-kicker"><span className="status-chip">{t.statusNames[story.status]}</span>
-              {story.favorite && <Star className="star-mark" role="img" aria-label={t.favorite} />}</div>
-            <h3><Link to={storyPath(story.id)}>{story.title}</Link></h3>
-            {description && <p className="metadata">{description}</p>}
+              <CardFavorite initial={story} refresh={refreshFavorite} /></div>
+            <h3><Link className="card-link" to={storyPath(story.id)}>{story.title}</Link></h3>
+            {geography.length > 0 && <p className="card-geography">{geography.join(o.classificationSeparator)}</p>}
             {story.summary && <p className="excerpt">{story.summary}</p>}
+            {tags.length > 0 && <p className="card-tags">{tags.slice(0, 4).join(o.classificationSeparator)}
+              {tags.length > 4 && o.classificationSeparator + o.additionalTerms(tags.length - 4)}</p>}
             {story.matchingVersions?.length ? <ul className="match-versions" aria-label={o.match}>{story.matchingVersions.map(version =>
               <li key={version.id}><Link to={versionPath(story.id, version.id)}>{o.match + ' · ' + (version.title || o.untitled)}</Link></li>)}</ul> : null}
-            <p className="metadata card-footer">{story.versionCount} {story.versionCount === 1 ? t.version : t.versions}
-              {story.durationSeconds !== null && ' · ' + t.minutes(story.durationSeconds)}</p>
+            <p className="metadata card-footer">
+              <span><Layers aria-hidden="true" />{story.versionCount} {story.versionCount === 1 ? t.version : t.versions}</span>
+              {story.durationSeconds !== null && <span><Clock3 aria-hidden="true" />{t.minutes(story.durationSeconds)}
+                {' · ' + (story.durationMeasured ? o.measured : o.estimated)}</span>}
+            </p>
           </>;
         }} /> : <p role="alert">{t.errors.INVALID_INPUT}</p>}
     </section>
@@ -285,7 +337,7 @@ function StoryDetail({ initial, selected, guard }: { initial: Story; selected?: 
   const disabled = action.busy || fileBusy;
   useEffect(() => { guard(disabled); }, [disabled, guard]);
   async function update(preferredVersionId: string, archived: boolean, favorite = story.favorite) {
-    setStory(await api<Story>(path, 'PUT', { story: { ...storyFields.strip().parse(story), favorite }, revision: story.revision, preferredVersionId, archived }));
+    setStory(await updateStory(story, preferredVersionId, archived, favorite));
   }
   return <>
     <section className="story-head" aria-label={t.overview}>
@@ -744,7 +796,8 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
       </div>
       {navigation(true)}
     </dialog>
-    <main className="library-content" key={path} tabIndex={-1}>
+    <main className={'library-content' + (['/', '/archive'].includes(route) || ['favorites', 'collected', 'planned', 'repertoire'].includes(section)
+      || (section === 'collections' && id && id !== 'new' && !sub) ? ' catalog-content' : '')} key={path} tabIndex={-1}>
       <div className="workspace-head">
         <h1><UserRound aria-hidden="true" />{library.name}</h1>
         {!['/', '/archive', '/books', '/sources', '/settings', '/favorites', '/collected', '/planned', '/repertoire', '/collections'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}

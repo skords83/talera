@@ -422,3 +422,35 @@ test('Katalog zählt alle Treffer und sortiert über Seitengrenzen stabil', asyn
   assert.deepEqual([...first.items, ...second.items].map(item => item.title),
     Array.from({ length: 55 }, (_, index) => 'Fixture Seitenprobe ' + String(55 - index).padStart(2, '0')));
 });
+
+test('Zählabfragen teilen Katalogbedingungen und Bibliotheksgrenzen', async () => {
+  const root = await addTerm('origin', 'Fixture Zählregion');
+  const child = await addTerm('origin', 'Fixture Zählunterregion', root.id);
+  const story = (await call('POST', '/stories', {
+    story: { title: 'Fixture Zählprobe', originIds: [child.id] },
+    version: { content: 'Synthetischer Zähltext', personalDurationSeconds: 400 },
+  }, { status: 201 })).json();
+  const manual = await addCollection('Fixture Zählstapel');
+  const filter = { origins: [root.id], q: 'Zählprobe', minDuration: 300 };
+  const dynamic = await addCollection('Fixture Zählfilter', filter);
+  await call('PUT', '/collections/' + manual.id + '/stories/' + story.id, { included: true }, { status: 204 });
+  const count = async payload => (await call('POST', '/catalog/count', payload)).json().total;
+  const totals = async () => (await call('GET', '/collections/counts')).json();
+  const matches = await search(filter);
+  assert.equal(matches.total, 1);
+  assert.equal(matches.items[0].durationMeasured, true);
+  assert.equal(await count({ filter }), matches.total);
+  assert.equal(await count({ collectionId: dynamic.id, filter: { favorite: true } }), 0);
+  assert.equal((await totals())[dynamic.id], 1);
+  assert.equal((await totals())[manual.id], 1);
+  await call('POST', '/catalog/count', { collectionId: dynamic.id }, { status: 404, cookie: other });
+  await call('POST', '/catalog/count', { filter: { minDuration: 500, maxDuration: 300 } }, { status: 400 });
+  assert.equal((await call('GET', '/collections/counts', undefined, { cookie: other })).json()[dynamic.id], undefined);
+  await call('PUT', storyPath(story), {
+    story: storyFields.strip().parse(story), preferredVersionId: story.preferredVersionId, archived: true, revision: story.revision,
+  });
+  assert.equal(await count({ filter }), 0);
+  assert.equal(await count({ filter, archived: true }), 1);
+  assert.equal((await totals())[dynamic.id], 0);
+  assert.equal((await totals())[manual.id], 0);
+});

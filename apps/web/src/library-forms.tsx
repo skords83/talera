@@ -58,8 +58,10 @@ function Entries({ label, value, change }: { label: string; value: string[]; cha
   </fieldset>;
 }
 
-export function Favorite({ active, change, disabled }: { active: boolean; change: () => void; disabled?: boolean }) {
-  return <button type="button" className="quiet icon-button favorite" aria-label={t.favorite} title={t.favorite}
+export function Favorite({ active, change, disabled, label = t.favorite }: {
+  active: boolean; change: () => void; disabled?: boolean; label?: string;
+}) {
+  return <button type="button" className="quiet icon-button favorite" aria-label={label} title={t.favorite}
     aria-pressed={active} onClick={change} disabled={disabled}><Star aria-hidden="true" /></button>;
 }
 

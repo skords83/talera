@@ -99,6 +99,11 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     const { archived, offset, filter, collectionId } = parse(catalogInput, request.body);
     return run(request, false, service => service.catalog(archived, offset, filter, collectionId));
   });
+  app.post('/catalog/count', catalogJson, async request => {
+    const { archived, filter, collectionId } = parse(catalogInput.omit({ offset: true }), request.body);
+    return run(request, false, service => service.catalogCount(archived, filter, collectionId));
+  });
+  app.get('/collections/counts', request => run(request, false, service => service.collectionCounts()));
   const terms = '/taxonomy';
   app.get(terms, request => run(request, false, service => service.organization.terms()));
   app.post(terms, async (request, reply) => reply.code(201).send(await run(request, true, service =>

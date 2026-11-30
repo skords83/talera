@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CatalogFilter, Collection, Term } from '@talera/domain';
 import { catalogFilter } from '@talera/domain';
-import { X } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, X } from 'lucide-react';
+import { groupTags, normalized, OriginName, OriginTree } from './organization-tree.js';
 import { useRemote } from './library-api.js';
 import { libraryText as t, organizationText as o, strings } from './strings.js';
 
@@ -31,8 +32,6 @@ export function termChoices(terms: Term[], kind: Term['kind']) {
 export function useFilterOptions() {
   return useRemote<FilterOptions>('/catalog/options');
 }
-
-const normalized = (text: string) => text.normalize('NFD').toLowerCase().replace(/\p{M}/gu, '').replaceAll('ß', 'ss');
 
 function Check({ children, checked, change, disabled }: {
   children: ReactNode; checked: boolean; change: (checked: boolean) => void; disabled?: boolean;
@@ -121,11 +120,12 @@ export function ClassificationText({ value }: { value: { originIds?: string[]; c
 
 export function SortControls({ filter, change }: { filter: CatalogFilter; change: (filter: CatalogFilter) => void }) {
   return <div className="sort-controls">
-    <label>{o.order}<select value={filter.sort} onChange={event => change({ ...filter, sort: event.target.value as CatalogFilter['sort'] })}>
+    <select aria-label={o.order} value={filter.sort} onChange={event => change({ ...filter, sort: event.target.value as CatalogFilter['sort'] })}>
       {Object.entries(o.sort).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-    </select></label>
-    <button type="button" className="quiet" aria-pressed={filter.descending}
-      onClick={() => change({ ...filter, descending: !filter.descending })}>{filter.descending ? o.descending : o.ascending}</button>
+    </select>
+    <button type="button" className="quiet icon-button" aria-label={filter.descending ? o.descending : o.ascending}
+      title={filter.descending ? o.descending : o.ascending} aria-pressed={filter.descending}
+      onClick={() => change({ ...filter, descending: !filter.descending })}>{filter.descending ? <ArrowDownWideNarrow aria-hidden="true" /> : <ArrowUpNarrowWide aria-hidden="true" />}</button>
   </div>;
 }
 
@@ -135,13 +135,8 @@ export function Filters({ filter, change, options, fixedStatus, fixedFavorite }:
 }) {
   const { terms, collections, sources } = options;
   const update = <K extends keyof CatalogFilter>(key: K, value: CatalogFilter[K]) => change({ ...filter, [key]: value });
-  const groups = [...terms.filter(term => term.kind === 'group'), null];
-  const tagsByGroup = new Map<string | null, Term[]>();
-  for (const tag of terms.filter(term => term.kind === 'tag')) {
-    const tags = tagsByGroup.get(tag.parentId) ?? [];
-    tags.push(tag);
-    tagsByGroup.set(tag.parentId, tags);
-  }
+  const groups = groupTags(terms);
+  const [originQuery, setOriginQuery] = useState('');
   const bounds = (minDuration?: number, maxDuration?: number) => change({ ...filter, minDuration, maxDuration });
   function bound(key: 'minDuration' | 'maxDuration', value: number) {
     const seconds = Number.isFinite(value) ? Math.max(0, Math.min(86400, Math.round(value * 60))) : undefined;
@@ -151,25 +146,36 @@ export function Filters({ filter, change, options, fixedStatus, fixedFavorite }:
     {!fixedFavorite && <Check checked={filter.favorite} change={value => update('favorite', value)}>{o.favorites}</Check>}
     {!fixedStatus && <ChoiceList label={t.status} choices={Object.entries(t.statusNames).map(([id, label]) => ({ id, label }))}
       selected={filter.statuses} change={ids => update('statuses', ids as CatalogFilter['statuses'])} initialOpen />}
-    <ChoiceList label={o.origins} choices={termChoices(terms, 'origin')} selected={filter.origins} change={ids => update('origins', ids)} />
+    <details className="filter-group">
+      <summary>{o.origins}{filter.origins.length > 0 && <span className="filter-number">{filter.origins.length}</span>}</summary>
+      {terms.filter(term => term.kind === 'origin').length > 7 && <input type="search" aria-label={o.termSearch(o.origins)}
+        placeholder={o.termSearch(o.origins)} value={originQuery} onChange={event => setOriginQuery(event.target.value)} />}
+      <div className="filter-options">
+        <OriginTree terms={terms} query={originQuery} selected={filter.origins} render={term => {
+          const selected = filter.origins.includes(term.id);
+          return <Check checked={selected} disabled={!selected && filter.origins.length >= 100}
+            change={checked => update('origins', checked ? [...filter.origins, term.id] : filter.origins.filter(id => id !== term.id))}>
+            <span><OriginName term={term} /></span></Check>;
+        }} />
+      </div>
+    </details>
     <ChoiceList label={o.cultures} choices={termChoices(terms, 'culture')} selected={filter.cultures} change={ids => update('cultures', ids)} />
     <details className="filter-group"><summary>{o.tags}{filter.tags.length > 0 && <span className="filter-number">{filter.tags.length}</span>}</summary>
-      {groups.map(group => {
-        const tags = tagsByGroup.get(group?.id ?? null);
-        if (!tags?.length) return null;
+      {groups.map(({ id, label, tags, isTheme }) => {
+        if (!tags.length) return null;
         const ids = new Set(tags.map(tag => tag.id));
-        return <div key={group?.id ?? 'ungrouped'}>
-          <ChoiceList label={group?.name ?? o.ungrouped} choices={tags.map(tag => ({ id: tag.id, label: tag.name }))}
+        return <div key={id}>
+          <ChoiceList label={label} choices={tags.map(tag => ({ id: tag.id, label: tag.name }))}
             selected={filter.tags.filter(id => ids.has(id))} change={next => {
               const tags = [...filter.tags.filter(id => !ids.has(id)), ...next];
               if (tags.length <= 100) update('tags', tags);
             }} />
-          {group?.standardKey === 'theme' && <Check checked={filter.themesAll} change={value => update('themesAll', value)}>{o.themesAll}</Check>}
+          {isTheme && <Check checked={filter.themesAll} change={value => update('themesAll', value)}>{o.themesAll}</Check>}
         </div>;
       })}
       {!terms.some(term => term.kind === 'tag') && <p className="metadata">{o.empty}</p>}
     </details>
-    <details className="filter-group"><summary>{o.duration}</summary>
+    <details className="filter-group" data-active={filter.unknownDuration || filter.minDuration !== undefined || filter.maxDuration !== undefined}><summary>{o.duration}</summary>
       <div className="duration-shortcuts">
         {([[o.short, undefined, 300], [o.medium, 300, 900], [o.long, 900, undefined]] as const).map(([label, min, max]) =>
           <button key={label} type="button" className="quiet" aria-pressed={filter.minDuration === min && filter.maxDuration === max}

@@ -188,9 +188,9 @@ export function searchTerms(q: string) {
   return [...new Set(q.normalize().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
 }
 
-export function catalogQuery(filter: CatalogFilter, selected: Collection | undefined, collections: Collection[], duration: string, sort: CatalogFilter) {
+export function catalogQuery(filter: CatalogFilter, selected: Collection | undefined, collections: Collection[], duration: string, sort: CatalogFilter, reservedParameters: number) {
   const values: unknown[] = [];
-  const parameter = (value: unknown) => '$' + (values.push(value) + 3);
+  const parameter = (value: unknown) => '$' + (values.push(value) + reservedParameters);
   const ctes: string[] = [];
   let searchNumber = 0;
   const manualMembership = (ids: string[]) => `EXISTS (SELECT 1 FROM collection_stories c
