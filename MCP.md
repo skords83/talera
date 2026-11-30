@@ -32,4 +32,12 @@ JSON-Schemas mit klaren Pflichtfeldern, Grenzen und strukturierten Ergebnissen; 
 Import nur für Material, das der Nutzer berechtigt verarbeiten darf. Keine externe KI-Anbindung zwingend erforderlich. MCP-Integrationstests für fehlende Scopes, Mandantentrennung, Konflikte, Idempotenz und ungültige Eingaben.
 
 
-Phase 3 stellt validierte Katalog- und Sammlungsfilter, stabile Einordnungs-IDs und gemeinsam nutzbare Bibliotheksoperationen bereit. In Phase 4 kann der Adapter diese Basis für `search_stories`, `list_tags` und `list_collections` verwenden. Details zum Suchvertrag und zu den Migrationen stehen in der [Phase-3-Dokumentation](docs/phase-3.md).
+Phase 3 stellt validierte Katalog- und Sammlungsfilter, stabile Einordnungs-IDs und gemeinsam nutzbare Bibliotheksoperationen bereit. Ein späterer Adapter kann diese Basis für `search_stories`, `list_tags` und `list_collections` verwenden. Details zum Suchvertrag und zu den Migrationen stehen in der [Phase-3-Dokumentation](docs/phase-3.md).
+
+## Importvertrag ab Phase 4
+
+`@talera/domain` exportiert Schemas für unvollständige Entwürfe, Anlage, revisionierte Bearbeitung und Übernahme. Der `InboxService` läuft im autorisierten `withLibrary`-Kontext. Ein zukünftiger Adapter kann `create`, `get`, `list`, `update`, `duplicates` und `publish` nach der jeweiligen Scope-Prüfung verwenden. Die Importherkunft setzt der Adapter aus seinem Aufrufkontext. Die REST-Anlage kennzeichnet Entwürfe als `manual`. Für MCP steht `mcp` bereit.
+
+Der Client erzeugt für eine Anlage eine UUID und verwendet sie bei Wiederholungen desselben validierten Auftrags erneut. Abweichende Inhalte mit derselben Kennung ergeben einen Konflikt. Bearbeitung, Dateiupload, Dateilöschung und Sortierung verwenden die erwartete Revision. Bei erfolgreicher Übernahme kann ein identischer Auftrag anhand des gespeicherten Belegs wiederholt werden. Der Beleg enthält Kennungen und Zeitpunkt, während der ursprüngliche Entwurf aus dem aktiven Bereich verschwindet.
+
+Einordnungen und Quellen können vorhandene IDs verwenden. Vorläufiger Titel, Quellenfreitext und Seitenangaben lassen sich bis zur Übernahme bearbeiten. Ein späterer Uploadadapter kann die gemeinsame Dateivalidierung und Anhangsverwaltung nutzen. Auth-Protokoll, Scopes, Dateiübertragung mit konkreten MCP-Clients und der Freigabedialog im Client sind Aufgaben der späteren Schnittstellenimplementierung.

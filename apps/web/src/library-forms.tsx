@@ -1,11 +1,11 @@
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { storyFields, sourceFields, versionFields } from '@talera/domain';
 import type { Attachment, Citation, Source, SourceFields, StoryFields, VersionFields } from '@talera/domain';
 import { Classification } from './organization-controls.js';
-import { api, attachmentUrl } from './library-api.js';
-import { ArrowDown, ArrowUp, Plus, Star, Upload, X } from 'lucide-react';
-import { libraryText as t, strings } from './strings.js';
+import { allSources, api, attachmentUrl } from './library-api.js';
+import { ArrowDown, ArrowUp, FileText, Plus, Star, Upload, X } from 'lucide-react';
+import { libraryText as t, inboxText as i, strings } from './strings.js';
 
 const TextEditor = lazy(() => import('./text-editor.js').then(module => ({ default: module.TextEditor })));
 
@@ -88,7 +88,7 @@ export function StoryInput({ value, change }: { value: StoryFields; change: (val
   </>;
 }
 
-function Citations({ value, change, sources }: { value: Citation[]; change: (items: Citation[]) => void; sources: Source[] }) {
+export function Citations({ value, change, sources }: { value: Citation[]; change: (items: Citation[]) => void; sources: Source[] }) {
   function update(index: number, next: Citation) {
     change(value.map((item, position) => position === index ? next : item));
   }
@@ -99,6 +99,7 @@ function Citations({ value, change, sources }: { value: Citation[]; change: (ite
     {!value.length && <p>{t.unknown}</p>}
     {value.map((item, index) => <div className="citation" key={index}>
       <label>{t.chooseSource}<select value={item.sourceId} onChange={e => update(index, { ...item, sourceId: e.target.value })}>
+        {!sources.some(source => source.id === item.sourceId) && <option value={item.sourceId}>{t.errors.INVALID_SOURCE}</option>}
         {sources.filter(source => source.id === item.sourceId || !value.some(citation => citation.sourceId === source.id))
           .map(source => <option key={source.id} value={source.id}>{names.source(source)} · {t.sourceTypes[source.type]}</option>)}
       </select></label>
@@ -119,8 +120,8 @@ function Citations({ value, change, sources }: { value: Citation[]; change: (ite
   </fieldset>;
 }
 
-export function VersionInput({ value, change, sources, speed, disabled }: {
-  value: VersionFields; change: (value: VersionFields) => void; sources: Source[]; speed: number; disabled?: boolean;
+export function VersionInput({ value, change, sources, speed, disabled, showSummary = false }: {
+  value: VersionFields; change: (value: VersionFields) => void; sources: Source[]; speed: number; disabled?: boolean; showSummary?: boolean;
 }) {
   const duration = value.personalDurationSeconds ?? 0;
   const minutes = Math.floor(duration / 60);
@@ -143,17 +144,24 @@ export function VersionInput({ value, change, sources, speed, disabled }: {
             onChange={event => setDuration(minutes * 60 + Math.max(0, Math.min(59, Math.trunc(event.target.valueAsNumber || 0))))} /></label>
         </fieldset>
       </div>
+      {showSummary && <Fields value={value} onChange={change} fields={[{ key: 'summary', label: t.summary, type: 'long' }]} />}
       <Classification value={value} change={change} />
       <Citations value={value.sources} change={sources => change({ ...value, sources })} sources={sources} />
       <label className="check"><input type="checkbox" checked={value.writtenTemplate}
         onChange={e => change({ ...value, writtenTemplate: e.target.checked })} />{t.writtenTemplate}</label>
     </FormSection>
-    <FormSection id="maerchentext" title={t.content}>
-      <Suspense fallback={<p className="editor-loading" role="status">{strings.loading}</p>}>
-        <TextEditor content={value.content} change={content => change({ ...value, content })} speed={speed} disabled={disabled} />
-      </Suspense>
-    </FormSection>
+    <ManuscriptEditor content={value.content} change={content => change({ ...value, content })} speed={speed} disabled={disabled} />
   </>;
+}
+
+export function ManuscriptEditor(props: {
+  content: VersionFields['content']; change: (content: VersionFields['content']) => void; speed: number; disabled?: boolean;
+}) {
+  return <FormSection id="maerchentext" title={t.content}>
+    <Suspense fallback={<p className="editor-loading" role="status">{strings.loading}</p>}>
+      <TextEditor {...props} />
+    </Suspense>
+  </FormSection>;
 }
 
 export function SourceInput({ value, change, fixed }: { value: SourceFields; change: (value: SourceFields) => void; fixed?: boolean }) {
@@ -173,17 +181,20 @@ export function SourceInput({ value, change, fixed }: { value: SourceFields; cha
   </>;
 }
 
-export function Images({ files, endpoint, refresh, disabled, onBusy, cover = false, reorder }: {
+export function Images({ files, endpoint, refresh, disabled, onBusy, cover = false, reorder, inbox }: {
   files: Attachment[]; endpoint?: string; refresh?: () => Promise<void>; disabled?: boolean;
+  inbox?: { upload: (file: File, index: number) => Promise<unknown>; remove: (id: string) => Promise<unknown> };
   onBusy?: (value: boolean) => void; cover?: boolean; reorder?: (ids: string[]) => Promise<unknown>;
 }) {
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<Attachment>();
   const [dragging, setDragging] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   async function action(work: () => Promise<unknown>) {
-    if (busy || disabled) return;
+    if (busyRef.current || disabled) return;
+    busyRef.current = true;
     setBusy(true);
     onBusy?.(true);
     setError('');
@@ -194,6 +205,7 @@ export function Images({ files, endpoint, refresh, disabled, onBusy, cover = fal
       setError(error instanceof Error ? error.message : t.saveError);
       try { await refresh?.(); } catch { /* Keep the original error visible. */ }
     } finally {
+      busyRef.current = false;
       setBusy(false);
       onBusy?.(false);
     }
@@ -201,7 +213,14 @@ export function Images({ files, endpoint, refresh, disabled, onBusy, cover = fal
   function upload(inputs: File[]) {
     if (!endpoint || !inputs.length) return;
     void action(async () => {
-      for (const input of cover ? inputs.slice(0, 1) : inputs) await api(endpoint, 'POST', input);
+      for (const [index, input] of (cover ? inputs.slice(0, 1) : inputs).entries()) {
+        try {
+          await (inbox ? inbox.upload(input, index) : api(endpoint, 'POST', input));
+        } catch (error) {
+          if (!inbox || !(error instanceof Error)) throw error;
+          throw new Error(i.fileError(input.name, error.message));
+        }
+      }
     });
   }
   function move(index: number, offset: number) {
@@ -210,14 +229,15 @@ export function Images({ files, endpoint, refresh, disabled, onBusy, cover = fal
     [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
     void action(() => reorder(ids));
   }
-  return <section className={'originals' + (cover ? ' cover-panel' : '')} id={cover ? undefined : 'originalseiten'} aria-label={cover ? t.cover : t.originals}>
+  return <section className={'originals' + (cover ? ' cover-panel' : '')} id={cover ? undefined : 'originalseiten'} tabIndex={inbox ? -1 : undefined} aria-label={cover ? t.cover : t.originals}>
     <h3>{cover ? t.cover : t.originals}</h3>
     {!files.length && !cover && <p className="metadata">{t.noOriginals}</p>}
     {!!files.length && <div className="page-grid">{files.map((file, index) => <figure key={file.id}>
-      <button type="button" className="page-preview" aria-label={t.enlarge(file.name)} onClick={() => {
+      {file.mime === 'application/pdf' ? <div className="pdf-preview"><FileText aria-hidden="true" /> PDF</div>
+        : <button type="button" className="page-preview" aria-label={t.enlarge(file.name)} onClick={() => {
         setPreview(file);
         dialog.current?.showModal();
-      }}><img src={attachmentUrl(file)} alt={file.name} loading="lazy" /></button>
+      }}><img src={attachmentUrl(file)} alt={file.name} loading="lazy" /></button>}
       <figcaption>
         <span>{file.name}</span>
         <a href={attachmentUrl(file, true)}>{t.originalDownload}</a>
@@ -228,8 +248,8 @@ export function Images({ files, endpoint, refresh, disabled, onBusy, cover = fal
             <button type="button" className="quiet icon-button" aria-label={t.moveDown} title={t.moveDown}
               disabled={disabled || busy || index === files.length - 1} onClick={() => move(index, 1)}><ArrowDown aria-hidden="true" /></button>
           </>}
-          <button type="button" className="quiet icon-button" aria-label={t.removeImage} title={t.removeImage} disabled={disabled || busy}
-            onClick={() => { if (confirm(t.confirmImage(file.name))) void action(() => api('/attachments/' + file.id, 'DELETE')); }}><X aria-hidden="true" /></button>
+          <button type="button" className="quiet icon-button" aria-label={inbox || file.mime === 'application/pdf' ? i.removeFile : t.removeImage} title={inbox || file.mime === 'application/pdf' ? i.removeFile : t.removeImage} disabled={disabled || busy}
+            onClick={() => { if (confirm(t.confirmImage(file.name))) void action(() => inbox ? inbox.remove(file.id) : api('/attachments/' + file.id, 'DELETE')); }}><X aria-hidden="true" /></button>
         </div>}
       </figcaption>
     </figure>)}</div>}
@@ -241,10 +261,15 @@ export function Images({ files, endpoint, refresh, disabled, onBusy, cover = fal
     }} onDragOver={event => { event.preventDefault(); if (!disabled && !busy) setDragging(true); }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={event => { event.preventDefault(); setDragging(false); if (!disabled && !busy) upload(Array.from(event.dataTransfer.files)); }}>
-      <div className="upload-caption"><Upload aria-hidden="true" />{t.dropImages}</div>
-      <label>{t.selectFile}<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required multiple={!cover} disabled={disabled || busy} /></label>
-      <small>{t.uploadHelp}</small>
-      <button disabled={disabled || busy}>{cover ? t.upload : t.uploadPages}</button>
+      <div className="upload-caption"><Upload aria-hidden="true" />{inbox ? i.dropFiles : t.dropImages}</div>
+      <label>{inbox ? i.selectFile : t.selectFile}<input name="file" type="file" accept={'image/jpeg,image/png,image/webp' + (inbox ? ',application/pdf' : '')} required multiple={!cover} disabled={disabled || busy} /></label>
+      {inbox && <label className="camera-input">{i.camera}<input type="file" accept="image/*" capture="environment" disabled={disabled || busy}
+        onChange={event => {
+          upload(Array.from(event.currentTarget.files ?? []));
+          event.currentTarget.value = '';
+        }} /></label>}
+      <small>{inbox ? i.uploadHelp : t.uploadHelp}</small>
+      <button disabled={disabled || busy}>{inbox ? i.upload : cover ? t.upload : t.uploadPages}</button>
     </form>}
     <dialog className="image-dialog" ref={dialog} aria-label={preview?.name} onClose={() => setPreview(undefined)}>
       <button type="button" className="quiet icon-button" aria-label={t.close} onClick={() => dialog.current?.close()}><X aria-hidden="true" /></button>
@@ -274,4 +299,18 @@ export function SaveForm({ children, save, cancel }: { children: ReactNode; save
         <button disabled={busy}>{busy ? t.saving : t.save}</button></div>
     </div>
   </form>;
+}
+
+export function SourceChoices({ children }: { children: (sources: Source[]) => ReactNode }) {
+  const [sources, setSources] = useState<Source[]>();
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let current = true;
+    allSources().then(items => { if (current) setSources(items); }, () => { if (current) setError(true); });
+    return () => { current = false; };
+  }, [attempt]);
+  if (sources) return children(sources);
+  if (error) return <><p role="alert">{t.loadError}</p><button type="button" onClick={() => { setError(false); setAttempt(attempt + 1); }}>{strings.retry}</button></>;
+  return <p role="status">{strings.loading}</p>;
 }

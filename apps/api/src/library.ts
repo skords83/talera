@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { catalogFilter, defaultReadingSpeed, plainText, wordCount } from '@talera/domain';
 import type { Actor, Attachment, Citation, Source, SourceDetail, SourceFields, Story, StoryFields, StorySummary, Version, VersionFields, VersionSummary } from '@talera/domain';
+import { InboxService } from './inbox.js';
 import { transaction } from './database.js';
 import { catalogQuery, OrganizationService, parseSavedFilter, termIds } from './organization.js';
 import type { CatalogFilter, Collection } from '@talera/domain';
@@ -30,7 +31,7 @@ const storySummary = `s.id, s.title, s.aliases, s.summary, s.origin, s.cultures,
   (SELECT count(*)::int FROM versions i WHERE i.library_id = s.library_id AND i.story_id = s.id) AS "versionCount",
   ${duration} AS "durationSeconds", (v.personal_duration_seconds IS NOT NULL) AS "durationMeasured", ${termIds('story', 's')}`;
 const storyJoins = `JOIN versions v ON v.library_id = s.library_id AND v.id = s.preferred_version_id ${preferenceJoin}`;
-const attachmentFields = 'id, original_name AS name, size, mime';
+export const attachmentFields = 'id, original_name AS name, size, mime';
 const sourceSummary = `s.id, s.type, s.title, s.author, s.editor, s.collector, s.publisher, s.isbn, s.year,
   s.url, s.accessed_at::text AS "accessedAt", s.issue, s.revision,
   (SELECT row_to_json(a) FROM (SELECT ${attachmentFields} FROM attachments
@@ -49,14 +50,17 @@ export function withLibrary<T>(pool: Pool, actor: Actor, write: boolean, run: (l
     if (!libraryId) throw new LibraryError(403, 'NO_LIBRARY');
     // Serialize changes within a library, including revisions, citations and upload quotas.
     if (write) await db.query('SELECT id FROM libraries WHERE id = $1 FOR NO KEY UPDATE', [libraryId]);
-    return run(new LibraryService(db, libraryId));
+    return run(new LibraryService(db, libraryId, actor.userId));
   });
 }
 
-class LibraryService {
+export class LibraryService {
+  readonly inbox: InboxService;
   readonly organization = new OrganizationService((sql, ...values) => this.rows(sql, ...values));
 
-  constructor(private readonly db: PoolClient, private readonly libraryId: string) {}
+  constructor(private readonly db: PoolClient, private readonly libraryId: string, private readonly userId: string) {
+    this.inbox = new InboxService(this, userId);
+  }
 
   async rows<T extends object>(sql: string, ...values: unknown[]) {
     return (await this.db.query<T>(sql, [this.libraryId, ...values])).rows;
@@ -175,7 +179,7 @@ class LibraryService {
 
   async version(storyId: string, id: string): Promise<Version> {
     const [version] = await this.rows<Omit<Version, 'sources' | 'attachments' | 'content'> & { content: string; richContent: boolean }>(`SELECT ${versionSummary},
-      v.content, v.rich_content AS "richContent", v.origin, v.language, v.translator, v.adapter, v.written_template AS "writtenTemplate",
+      v.content, v.summary, v.rich_content AS "richContent", v.origin, v.language, v.translator, v.adapter, v.written_template AS "writtenTemplate",
       v.personal_duration_seconds AS "personalDurationSeconds", ${termIds('version', 'v')}
       FROM versions v ${preferenceJoin} WHERE v.library_id=$1 AND v.story_id=$2 AND v.id=$3`, storyId, id);
     const { richContent, content, ...fields } = required(version);
@@ -220,10 +224,10 @@ class LibraryService {
   private async insertVersion(storyId: string, fields: VersionFields, id: string) {
     const { text, words } = await this.versionText(fields);
     await this.rows(`INSERT INTO versions (library_id, id, story_id, title, content, plain_text, language,
-      translator, adapter, origin, written_template, word_count, personal_duration_seconds, rich_content)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, id, storyId, fields.title, typeof fields.content === 'string' ? fields.content : JSON.stringify(fields.content), text,
+      translator, adapter, origin, written_template, word_count, personal_duration_seconds, rich_content, summary)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, id, storyId, fields.title, typeof fields.content === 'string' ? fields.content : JSON.stringify(fields.content), text,
     fields.language, fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words,
-    fields.personalDurationSeconds, typeof fields.content !== 'string');
+    fields.personalDurationSeconds, typeof fields.content !== 'string', fields.summary ?? '');
     await this.replaceCitations(id, fields.sources);
     await this.classifyVersion(id, fields);
   }
@@ -237,9 +241,9 @@ class LibraryService {
     expectRevision(previous.revision, revision);
     const { text, words } = await this.versionText(fields);
     await this.rows(`UPDATE versions SET title=$3, content=$4, plain_text=$5, language=$6, translator=$7, adapter=$8,
-      origin=$9, written_template=$10, word_count=$11, personal_duration_seconds=$12, rich_content=$13, revision=revision+1, updated_at=now()
+      origin=$9, written_template=$10, word_count=$11, personal_duration_seconds=$12, rich_content=$13, summary=$14, revision=revision+1, updated_at=now()
       WHERE library_id=$1 AND id=$2`, id, fields.title, typeof fields.content === 'string' ? fields.content : JSON.stringify(fields.content), text, fields.language,
-    fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words, fields.personalDurationSeconds, typeof fields.content !== 'string');
+    fields.translator, fields.adapter, fields.origin, fields.writtenTemplate, words, fields.personalDurationSeconds, typeof fields.content !== 'string', fields.summary ?? previous.summary);
     await this.replaceCitations(id, fields.sources);
     await this.classifyVersion(id, fields, previous);
     await this.bumpStory(storyId);
@@ -307,9 +311,11 @@ class LibraryService {
     return { speed };
   }
 
-  async upload(owner: { storyId: string; versionId: string } | { sourceId: string }, file: ImageUpload) {
+  async upload(owner: { storyId: string; versionId: string } | { sourceId: string } | { inboxId: string; revision: number }, file: FileUpload) {
     const versionId = 'versionId' in owner ? owner.versionId : null;
     const sourceId = 'sourceId' in owner ? owner.sourceId : null;
+    const inboxId = 'inboxId' in owner ? owner.inboxId : null;
+    if ('inboxId' in owner) expectRevision((await this.inbox.get(owner.inboxId)).revision, owner.revision);
     if ('versionId' in owner) await this.version(owner.storyId, owner.versionId);
     if ('sourceId' in owner) {
       const source = await this.source(owner.sourceId);
@@ -318,14 +324,16 @@ class LibraryService {
     }
     const [usage] = await this.rows<{ used: number; count: number }>(`SELECT
       coalesce(sum(size+octet_length(preview)),0)::float8 AS used,
-      count(*) FILTER (WHERE version_id=$2)::int AS count FROM attachments WHERE library_id=$1`, versionId);
+      count(*) FILTER (WHERE version_id=$2 OR inbox_id=$3)::int AS count FROM attachments WHERE library_id=$1`, versionId, inboxId);
     if (usage.used + file.original.length + file.preview.length > 512 * 1024 * 1024 || usage.count >= 50) {
       throw new LibraryError(413, 'ATTACHMENT_QUOTA');
     }
     const [attachment] = await this.rows<Attachment>(`INSERT INTO attachments
-      (library_id,version_id,source_id,original_name,mime,size,sha256,original,preview)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${attachmentFields}`,
-    versionId, sourceId, file.name, file.mime, file.original.length, file.sha256, file.original, file.preview);
+      (library_id,version_id,source_id,original_name,mime,size,sha256,original,preview,inbox_id,page_position)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $10::uuid IS NOT NULL THEN
+        (SELECT coalesce(max(page_position)+1,0) FROM attachments WHERE library_id=$1 AND inbox_id=$10) END) RETURNING ${attachmentFields}`,
+    versionId, sourceId, file.name, file.mime, file.original.length, file.sha256, file.original, file.preview, inboxId);
+    if (inboxId) await this.inbox.touch(inboxId);
     await this.markAttachmentChange(versionId, sourceId);
     return attachment;
   }
@@ -346,12 +354,14 @@ class LibraryService {
 
   async attachment(id: string, original: boolean) {
     return required((await this.rows<Attachment & { bytes: Buffer }>(`SELECT ${attachmentFields},
-      ${original ? 'original' : 'preview'} AS bytes FROM attachments WHERE library_id=$1 AND id=$2`, id))[0]);
+      ${original ? 'original' : 'preview'} AS bytes FROM attachments a WHERE library_id=$1 AND id=$2
+      AND (inbox_id IS NULL OR EXISTS (SELECT 1 FROM inbox_items i
+        WHERE i.library_id=a.library_id AND i.id=a.inbox_id AND i.user_id=$3 AND i.draft IS NOT NULL))`, id, this.userId))[0]);
   }
 
   async deleteAttachment(id: string) {
     const row = required((await this.rows<{ version_id: string | null; source_id: string | null }>(
-      'DELETE FROM attachments WHERE library_id=$1 AND id=$2 RETURNING version_id, source_id', id))[0]);
+      'DELETE FROM attachments WHERE library_id=$1 AND id=$2 AND inbox_id IS NULL RETURNING version_id, source_id', id))[0]);
     await this.markAttachmentChange(row.version_id, row.source_id);
   }
 
@@ -365,6 +375,6 @@ class LibraryService {
   }
 }
 
-export type ImageUpload = {
+export type FileUpload = {
   original: Buffer; preview: Buffer; name: string; mime: string; sha256: string;
 };

@@ -34,3 +34,13 @@ Märchen- und Quellenlisten liefern bis zu 50 Einträge je Seite mit stabiler So
 ## Trefferzahlen in Phase 3.1
 
 `POST /api/v1/catalog/count` verwendet denselben validierten Filter und dieselben Auswahlbedingungen wie die Katalogsuche. Die Zählabfrage materialisiert keine Kartendetails und sortiert keine Ergebnisse. `GET /api/v1/collections/counts` gruppiert manuelle Mitgliedschaften in einer Abfrage und zählt dynamische Sammlungen anhand ihrer gespeicherten Filter in demselben Bibliotheks-Snapshot. Gezählt werden die aktuell im Sammlungskatalog sichtbaren, aktiven Märchen. Der Katalog liefert zusätzlich ein Merkmal, ob die Dauer der bevorzugten Fassung persönlich gemessen wurde.
+
+## Posteingang und Import in Phase 4
+
+`/api/v1/inbox` stellt Anlage und paginierte Liste bereit. Unter der Eintrags-ID liegen Detail, revisionierte Bearbeitung und Löschung, Duplikatprüfung, Anhänge und Übernahme. `/api/v1/inbox/count` liefert die Zahl aktiver Entwürfe für die Navigation. Alle Aufrufe verwenden die bestehende Sitzung, Mitgliedschaftsprüfung und Transaktionsgrenze. Entwurfszugriffe prüfen zusätzlich die Konto-ID. Binärdateien nutzen dieselbe Größenbegrenzung und Vorschauverarbeitung wie der Katalog. PDF-Uploads werden anhand von Header und Querverweisabschluss geprüft und als private Downloads ausgeliefert.
+
+Die Fachlogik liegt im `InboxService` unter `withLibrary`. Die Bibliothekssperre serialisiert Uploads, Revisionen und Übernahme. `publish` nutzt die bestehenden Fassungserzeugungs- und Märchendienste. Anhangswechsel und Übernahmebeleg werden in derselben Transaktion geschrieben. Ein identischer Übernahmeaufruf liefert den gespeicherten Beleg. Ein anderer Zielauftrag für dieselbe Importkennung erhält einen Konflikt.
+
+Die Duplikatprüfung betrachtet Haupttitel, Alternativtitel und Fassungsnamen. Sie vergleicht normalisierte Titel einschließlich Trigramm-Ähnlichkeit, normalisierten Klartext sowie Quellen-IDs und Quellenangaben. Die besten 25 Fassungen erscheinen als Hinweise. Die Abfrage prüft aktive und archivierte Märchen innerhalb der Bibliothek. Eine vorhandene Fassung bleibt bei der Übernahme unverändert. Die neue Fassung kann eigene Einordnung, Quellen und Kurzbeschreibung tragen.
+
+Die Oberfläche nutzt denselben Autosave-Hook und dieselben Editor-, Einordnungs-, Quellen- und Anhangskomponenten wie die direkte Bibliotheksbearbeitung. Der Übernahmedialog führt durch Duplikatprüfung, Zielwahl und Status. Eine Beschreibung des Ablaufs und die lokale Abnahme stehen in der [Phase-4-Dokumentation](docs/phase-4.md).

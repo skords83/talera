@@ -6,7 +6,7 @@
 3. **Organisation:** Tag-Gruppen, Hierarchien, Volltext, Filter, Favoriten, Status, manuelle/dynamische Sammlungen. Abnahme: kombinierte Filter, Nachfahren, Merge, gespeicherte Filter. [Umsetzung und lokale Abnahme](docs/phase-3.md).
    - **3.1 Bibliotheksoberfläche:** Herkunftsbaum, kompakter Katalog, Filterdialog mit Live-Trefferzahl, Sammlungskarten und gruppierte Schlagwortverwaltung. [Umsetzung und lokale Abnahme](docs/phase-3.1.md)
    - **3.2 Navigation und Schnellfilter:** Kompakte Hauptnavigation mit Verwaltung und Schnellfilter im Bibliothekskatalog. [Umsetzung und lokale Abnahme](docs/phase-3.2.md)
-4. **Posteingang und MCP:** Fotoaufnahme, Entwürfe, Veröffentlichung, Tools und Auth. Abnahme: vollständiger Importworkflow, Duplikatvorschläge, Rechte- und Konflikttests. MCP-Protokoll bereits in Phase 1 als Architekturgrenze berücksichtigen.
+4. **Posteingang und Import:** Foto- und PDF-Aufnahme, Entwürfe, Duplikatvorschläge und transaktionale Übernahme. Gemeinsame Schemas und Dienste bereiten MCP vor. Der spätere MCP-Adapter umfasst Protokoll, Authentifizierung und Scopes. [Umsetzung und lokale Abnahme](docs/phase-4.md).
 5. **PWA und Offline:** responsive UI, Installierbarkeit, Lesedownloads, Aktualisierung und Löschung. Abnahme: Offline-Test im Browser, Logout löscht lokale Daten.
 6. **Release:** Sicherheitsprüfung, Accessibility, Backup/Restore, Traefik-Beispiel, Betriebsdoku, End-to-End-Tests. Keine Freigabe ohne nachgewiesenen Restore und Kernworkflow.
 

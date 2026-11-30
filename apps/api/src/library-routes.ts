@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
-import sharp from 'sharp';
 import { z } from 'zod';
-import { attachmentOrder, catalogFilter, collectionInput, id, termInput, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
+import { attachmentOrder, inboxCreate, inboxPublish, inboxUpdate, catalogFilter, collectionInput, id, termInput, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
 import type { Actor } from '@talera/domain';
+import { validateAttachment } from './attachments.js';
 import { sessionActor, sessionToken } from './auth.js';
 import { LibraryError, withLibrary } from './library.js';
 
@@ -33,34 +32,6 @@ function parse<T>(schema: z.ZodType<T>, input: unknown) {
 
 function page<T>(items: T[], offset: number) {
   return { items: items.slice(0, 50), nextOffset: items.length > 50 ? offset + 50 : null };
-}
-
-async function image(request: FastifyRequest) {
-  const bytes = request.body;
-  if (!Buffer.isBuffer(bytes)) throw new LibraryError(415, 'INVALID_IMAGE');
-  const jpeg = bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
-  const png = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
-  const webp = bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
-  const format = jpeg ? 'jpeg' : png ? 'png' : webp ? 'webp' : null;
-  if (!format) throw new LibraryError(415, 'INVALID_IMAGE');
-  const name = parse(z.string().max(1000).transform(value => {
-    try {
-      return decodeURIComponent(value).replace(/[\p{C}/\\]/gu, '_').trim().slice(0, 180).replace(/[\uD800-\uDFFF]/gu, '_');
-    } catch {
-      return '';
-    }
-  }).refine(Boolean), request.headers['x-file-name']);
-  let preview: Buffer;
-  try {
-    const decoded = sharp(bytes, { limitInputPixels: 24_000_000, limitInputChannels: 4, failOn: 'warning' });
-    const metadata = await decoded.metadata();
-    if (metadata.format !== format || (metadata.pages ?? 1) > 1) throw new Error();
-    preview = await decoded.rotate().resize({ width: 2100, height: 2100, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 85 }).toBuffer();
-  } catch {
-    throw new LibraryError(415, 'INVALID_IMAGE');
-  }
-  return { original: bytes, preview, name, mime: 'image/' + format, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
 export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: boolean) {
@@ -209,16 +180,57 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     return reply.code(204).send();
   });
 
-  async function upload(request: FastifyRequest, owner: { storyId: string; versionId: string } | { sourceId: string }) {
+  async function upload(request: FastifyRequest, owner: Parameters<import('./library.js').LibraryService['upload']>[0]) {
     if (activeUploads >= 2) throw new LibraryError(429, 'UPLOAD_BUSY');
     activeUploads++;
     try {
-      const file = await image(request);
+      const allowPdf = 'inboxId' in owner;
+      const bytes = request.body;
+      if (!Buffer.isBuffer(bytes)) throw new LibraryError(415, allowPdf ? 'INVALID_INBOX_FILE' : 'INVALID_IMAGE');
+      const name = parse(z.string().max(3000).transform(value => {
+        try { return decodeURIComponent(value); }
+        catch { return ''; }
+      }), request.headers['x-file-name']);
+      const file = await validateAttachment(bytes, name, allowPdf);
       return await run(request, true, service => service.upload(owner, file));
     } finally {
       activeUploads--;
     }
   }
+
+  const inbox = '/inbox/:id';
+  const inboxId = (request: FastifyRequest) => parse(resourceId, request.params).id;
+  app.get('/inbox/count', request => run(request, false, service => service.inbox.count()));
+  app.get('/inbox', async request => {
+    const { offset } = parse(z.strictObject({ offset: paging }), request.query);
+    return page(await run(request, false, service => service.inbox.list(offset)), offset);
+  });
+  app.post('/inbox', manuscript, async (request, reply) =>
+    reply.code(201).send(await run(request, true, service => service.inbox.create(parse(inboxCreate, request.body), 'manual'))));
+  app.get(inbox, request => run(request, false, service => service.inbox.get(inboxId(request))));
+  app.put(inbox, manuscript, request => {
+    const input = parse(inboxUpdate, request.body);
+    return run(request, true, service => service.inbox.update(inboxId(request), input.revision, input.draft));
+  });
+  app.delete(inbox, async (request, reply) => {
+    await run(request, true, service => service.inbox.remove(inboxId(request), parse(deleteInput, request.body).revision));
+    return reply.code(204).send();
+  });
+  app.get(inbox + '/duplicates', request => run(request, false, service => service.inbox.duplicates(inboxId(request))));
+  app.post(inbox + '/publish', request => run(request, true, service =>
+    service.inbox.publish(inboxId(request), parse(inboxPublish, request.body))));
+  app.post(inbox + '/attachments', binary, async (request, reply) => reply.code(201).send(await upload(request, {
+    inboxId: inboxId(request), revision: parse(z.coerce.number().pipe(revision), request.headers['x-inbox-revision']),
+  })));
+  app.put(inbox + '/attachments/order', request => {
+    const { ids, revision } = parse(attachmentOrder, request.body);
+    return run(request, true, service => service.inbox.reorder(inboxId(request), ids, revision));
+  });
+  app.delete(inbox + '/attachments/:attachmentId', request => {
+    const params = parse(resourceId.extend(attachmentParams.shape), request.params);
+    return run(request, true, service => service.inbox.removeAttachment(params.id, params.attachmentId,
+      parse(deleteInput, request.body).revision));
+  });
 
   app.put(version + '/attachments/order', async request => {
     const { storyId, versionId } = parse(versionParams, request.params);
@@ -233,6 +245,7 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
     const { attachmentId } = parse(attachmentParams, request.params);
     const original = Boolean(parse(attachmentQuery, request.query).download);
     const file = await run(request, false, service => service.attachment(attachmentId, original));
+    if (!original && file.mime === 'application/pdf') throw new LibraryError(404, 'NOT_FOUND');
     if (original) {
       const name = encodeURIComponent(file.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16));
       reply.header('Content-Disposition', "attachment; filename*=UTF-8''" + name);

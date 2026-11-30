@@ -13,8 +13,7 @@ UUIDs, UTC timestamps, library_id auf allen fachlichen Tabellen. Mandantenüberg
 | version_sources | version_id, source_id, pages, citation_detail |
 | attachments | id, storage_key, mime, size, sha256, original_name |
 | version_attachments | version_id, attachment_id, position |
-| inbox_items | id, title nullable, draft_json, revision, created_at |
-| inbox_attachments | inbox_id, attachment_id, position |
+| inbox_items | library_id, user_id, id, origin, draft, request_hash, receipt, revision, created_at, updated_at |
 | tag_groups | id, name, hierarchical, position |
 | tags | id, group_id nullable, parent_id nullable, name, normalized_name |
 | story_tags / version_tags | story_id or version_id, tag_id |
@@ -56,3 +55,11 @@ Namen sind pro Bibliothek, Typ und Elternknoten nach kanonischer Unicode-Normali
 Die Migration behält die bisherigen Spalten mit Originalangaben. Sie verknüpft Kulturkreise und übernimmt geografische Angaben von Märchen und Fassungen jeweils als ungeprüfte Wurzeleinträge. Vorhandene Texte, Revisionen, Daten, Quellen und Originaldateien bleiben erhalten. Neue Zuordnungen verwenden IDs und können auf Märchen- und Fassungsebene gesetzt werden.
 
 Bei manuellen Sammlungen bestimmt die Zuordnungstabelle die Mitgliedschaft. Bei dynamischen Sammlungen enthält `collections.filter` die versionierten Kriterien und die Sortierung. Das Löschen einer Sammlung entfernt ihre Zuordnungen. Die Definition der Dauer verwendet den Messwert oder die Schätzung aus der bevorzugten Fassung. Sind beide unbekannt, ist die Dauer `NULL`.
+
+## Implementierung in Phase 4
+
+`005-inbox.sql` ergänzt `inbox_items`, `attachments.inbox_id` und `versions.summary`. Die Migration erweitert die Typ- und Eigentümerconstraints für Anhänge. Jede Datei gehört genau einem Posteingangseintrag, einer Fassung oder einem Buchcover. PDFs gehören zu einem Posteingangseintrag oder einer Fassung und tragen einen leeren Vorschauwert. Die Originalgröße bleibt per Constraint an die gespeicherten Bytes gebunden.
+
+Entwürfe speichern validierte strukturierte Felder in `draft`. Vorhandene Einordnungen und Quellen werden als IDs referenziert. Eine vorläufige Quellenangabe kann daneben als Freitext stehen. Gelöschte Stammdaten bleiben bis zur bewussten Korrektur als fehlende Auswahl erkennbar. Bei Übernahme müssen referenzierte Quellen und Einordnungen in derselben Bibliothek existieren.
+
+Die Übernahme ändert pro Anhang nur den Eigentümerverweis. Dateikennung, Prüfsumme, Inhalt und `page_position` bleiben erhalten. Der Entwurf wird nach erfolgreicher Übernahme geleert und durch einen Beleg mit Ziel-IDs, Zeitpunkt und Hash der Übernahmeanfrage ersetzt. Beim Löschen eines aktiven Entwurfs entfallen Entwurfsdaten und Anhänge. Die Importkennung und der ursprüngliche Anfragehash bleiben für Wiederholungen erhalten.

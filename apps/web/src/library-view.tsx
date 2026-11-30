@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { catalogFilter, defaultReadingSpeed, storyFields, sourceFields, versionFields } from '@talera/domain';
 import type { CatalogFilter, Collection, Library, Source, SourceDetail, Story, StorySummary, Version } from '@talera/domain';
-import { allSources, api, attachmentUrl, useRemote } from './library-api.js';
+import { api, attachmentUrl, useRemote } from './library-api.js';
 import type { Page } from './library-api.js';
-import { emptySource, emptyStory, emptyVersion, Favorite, Images, names, SaveForm, SourceInput, StoryInput, VersionInput } from './library-forms.js';
-import { libraryText as t, organizationText as o, strings } from './strings.js';
+import { emptySource, emptyStory, emptyVersion, Favorite, Images, names, SaveForm, SourceChoices, SourceInput, StoryInput, VersionInput } from './library-forms.js';
+import { inboxText as i, libraryText as t, organizationText as o, strings } from './strings.js';
 import { ActiveFilters, ClassificationText, emptyFilter, Filters, SortControls, useFilterOptions } from './organization-controls.js';
 import type { FilterOptions } from './organization-controls.js';
 import { CollectionsView, StoryCollections, TaxonomyView } from './organization-views.js';
 
-import { Archive, BookOpen, Clock3, Layers, BookOpenText, LibraryBig, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileText,
+import { Archive, BookOpen, Clock3, Layers, BookOpenText, LibraryBig, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileText, Inbox,
   LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, SlidersHorizontal, Tags, Globe, Users, Folder, UserRound, X } from 'lucide-react';
+import { InboxView } from './inbox-view.js';
+import { useAutosave } from './autosave.js';
 import { Material } from './material.js';
 
 const storyPath = (id: string) => '/stories/' + id;
@@ -346,20 +348,6 @@ function StoryForm({ story, guard, speed }: { story?: Story; guard: Guard; speed
   </>;
 }
 
-function SourceChoices({ children }: { children: (sources: Source[]) => ReactNode }) {
-  const [sources, setSources] = useState<Source[]>();
-  const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let current = true;
-    allSources().then(items => { if (current) setSources(items); }, () => { if (current) setError(true); });
-    return () => { current = false; };
-  }, [attempt]);
-  if (sources) return children(sources);
-  if (error) return <><p role="alert">{t.loadError}</p><button type="button" onClick={() => { setError(false); setAttempt(attempt + 1); }}>{strings.retry}</button></>;
-  return <p role="status">{strings.loading}</p>;
-}
-
 function useAction() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -453,6 +441,7 @@ function VersionDetail({ story, id, preferred, makePreferred, disabled, onFileBu
       </div>
       <p className="metadata">{[version.language, version.translator && t.translator + ' · ' + version.translator,
         version.adapter && t.adapter + ' · ' + version.adapter].filter(Boolean).join(' · ')}</p>
+      {version.summary && version.summary !== story.summary && <p className="story-summary">{version.summary}</p>}
       <ClassificationText value={version} />
       <div className="manuscript">
         <div>
@@ -495,65 +484,41 @@ function VersionNew({ storyId, guard, speed }: { storyId: string; guard: Guard; 
 function VersionEdit({ initial, storyId, storyTitle, guard, speed, jump }: {
   initial: Version; storyId: string; storyTitle: string; guard: Guard; speed: number; jump: boolean;
 }) {
-  const [saved, setSaved] = useState(initial);
-  const [fields, setFields] = useState(() => versionFields.strip().parse(initial));
-  const [immediate, setImmediate] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [changed, setChanged] = useState(0);
-  const [persisted, setPersisted] = useState(0);
-  const dirty = changed !== persisted;
   const path = versionPath(storyId, initial.id);
   const action = useAction();
-
-  useEffect(() => {
-    if (!dirty || error || saving) return;
-    const timer = setTimeout(() => {
-      setSaving(true);
-      setImmediate(false);
-      void api<Version>(path, 'PUT', { version: fields, revision: saved.revision })
-        .then(version => { setSaved(version); setPersisted(changed); })
-        .catch(error => setError(error instanceof Error ? error.message : t.saveError))
-        .finally(() => setSaving(false));
-    }, immediate ? 0 : 800);
-    return () => clearTimeout(timer);
-  }, [dirty, changed, fields, error, path, saved.revision, saving, immediate]);
-
+  const write = useCallback((version: ReturnType<typeof versionFields.parse>, revision: number) =>
+    api<Version>(path, 'PUT', { version, revision }), [path]);
+  const autosave = useAutosave(initial, record => versionFields.strip().parse(record), write, fileBusy || action.busy);
+  const { saved, fields, dirty, saving, error } = autosave;
   useEffect(() => { guard(dirty || saving || fileBusy); }, [guard, dirty, saving, fileBusy]);
 
   function change(value: typeof fields) {
     guard(true);
-    setFields(value);
-    setChanged(previous => previous + 1);
-    setError('');
+    autosave.change(value);
   }
 
   return <>
     <div className="section-head"><h2>{t.edit} · {names.version(saved, storyTitle)}</h2>
     </div>
-    {error && <div role="alert">{error} <button className="quiet" onClick={() => setError('')}>{strings.retry}</button></div>}
+    {error && <div role="alert">{error.message} <button className="quiet" onClick={autosave.save}>{strings.retry}</button></div>}
     <div className="version-editor">
       <fieldset className="form-body" disabled={fileBusy || action.busy}>
         <FormNavigation version />
         <SourceChoices>{sources => <>
-          <VersionInput value={fields} speed={speed} change={change} sources={sources} disabled={fileBusy || action.busy} />
+          <VersionInput value={fields} speed={speed} change={change} sources={sources} disabled={fileBusy || action.busy} showSummary />
           {jump && <FocusSection />}
         </>}</SourceChoices>
         <div className="form-actions actions">
           <Link className="button quiet" to={path}>{dirty ? t.cancel : t.close}</Link>
-          <button type="button" disabled={!dirty || saving || fileBusy} onClick={() => {
-            setError(''); setImmediate(true);
-          }}>{t.save}</button>
+          <button type="button" disabled={!dirty || saving || fileBusy} onClick={autosave.save}>{t.save}</button>
           <span className="metadata" role="status">{saving ? t.saving : dirty ? t.pending : t.saved}</span>
         </div>
       </fieldset>
       <Images files={saved.attachments} endpoint={path + '/attachments'} disabled={dirty || saving || action.busy} onBusy={setFileBusy}
         reorder={ids => api(path + '/attachments/order', 'PUT', { ids, revision: saved.revision })}
         refresh={async () => {
-          const version = await api<Version>(path);
-          setSaved(version);
-          setFields(versionFields.strip().parse(version));
+          autosave.replace(await api<Version>(path));
         }} />
     </div>
     <button className="quiet destructive" disabled={dirty || saving || fileBusy || action.busy} onClick={() => {
@@ -720,6 +685,19 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   const guard = useRef<Guard>(value => { dirty.current = value; }).current;
   const [theme, setTheme] = useTheme();
   const preferences = useRemote<{ speed: number }>('/reading-preferences');
+  const [inboxTotal, setInboxTotal] = useState(0);
+  const inboxRequest = useRef(0);
+  const refreshInbox = useCallback(() => {
+    const request = ++inboxRequest.current;
+    void api<{ total: number }>('/inbox/count').then(result => {
+      if (request === inboxRequest.current) setInboxTotal(result.total);
+    }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    refreshInbox();
+    window.addEventListener('focus', refreshInbox);
+    return () => window.removeEventListener('focus', refreshInbox);
+  }, [refreshInbox]);
   const [chosenSpeed, setChosenSpeed] = useState<number>();
   const speed = chosenSpeed ?? preferences.data?.speed ?? defaultReadingSpeed;
   const [collapsed, setCollapsed] = useState(localStorage.getItem('talera-sidebar') === 'collapsed');
@@ -779,6 +757,7 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   } else if (section === 'sources' && id) view = <Remote result={currentSource}>{source =>
     sub === 'edit' ? <SourceForm source={source} guard={guard} /> : <SourceDisplay initial={source} />
   }</Remote>;
+  else if (section === 'inbox') view = <InboxView id={id || undefined} speed={speed} guard={guard} countChanged={refreshInbox} />;
   else if (section === 'new-story') view = <StoryForm guard={guard} speed={speed} />;
   else if (section === 'new-book' || section === 'new-source') view = <SourceForm book={section === 'new-book'} guard={guard} />;
   else if (section === 'settings') view = <Settings theme={theme} change={setTheme} onSpeed={setChosenSpeed} />;
@@ -795,6 +774,7 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   }
   const primaryLinks = [
     ['/', t.library, BookOpenText, route === '/' || section === 'stories' || section === 'new-story'],
+    ['/inbox', i.title, Inbox, section === 'inbox'],
     ['/collections', o.collections, Folder, section === 'collections'],
     ['/books', t.books, LibraryBig, inBooks],
     ['/sources', t.sources, FileText, !inBooks && (section === 'sources' || section === 'new-source')],
@@ -810,7 +790,11 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
     const adminId = mobile ? 'mobile-admin-links' : 'desktop-admin-links';
     const renderLink = ([href, label, Icon, active]: (typeof primaryLinks | typeof adminLinks)[number]) =>
       <a key={href} aria-current={active ? 'page' : undefined} href={'#' + href}
-        aria-label={label} title={label} onClick={close}><Icon aria-hidden="true" /><span>{label}</span></a>;
+        aria-label={label} title={href === '/inbox' && inboxTotal ? label + ' · ' + i.count(inboxTotal) : label}
+        aria-description={href === '/inbox' && inboxTotal ? i.count(inboxTotal) : undefined}
+        onClick={close}><Icon aria-hidden="true" /><span>{label}</span>
+        {href === '/inbox' && inboxTotal > 0 && <small className="nav-count" aria-hidden="true">{inboxTotal > 99 ? '99+' : inboxTotal}</small>}
+      </a>;
     return <nav className="sidebar-nav" aria-label={library.name}>
       <div className="nav-scroll">
         <div className="nav-group">
@@ -840,6 +824,7 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
     ? versionPath(id, nestedId) : sub ? storyPath(id) : '/'
     : section === 'sources' && id ? sub === 'edit' ? sourcePath(id) : inBooks ? '/books' : '/sources'
     : section === 'new-book' ? '/books' : section === 'new-source' ? '/sources'
+    : section === 'inbox' ? '/inbox'
     : section === 'collections' ? (sub === 'edit' ? '/collections/' + id : '/collections') : '/';
   return <div className="library-shell" data-collapsed={collapsed}>
     <aside className="sidebar">
@@ -870,7 +855,7 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
       || (section === 'collections' && id && id !== 'new' && !sub) ? ' catalog-content' : '')} key={path} tabIndex={-1}>
       <div className="workspace-head">
         <h1><UserRound aria-hidden="true" />{library.name}</h1>
-        {!['/', '/archive', '/books', '/sources', '/settings', '/collections'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
+        {!['/', '/archive', '/books', '/sources', '/settings', '/collections', '/inbox'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
       </div>
       {view}
     </main>

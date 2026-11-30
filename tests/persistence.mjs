@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fixturePng, owner } from './fixtures.mjs';
+import { fixturePng, owner, samplePdf } from './fixtures.mjs';
 
 const project = 'talera-persistence-' + randomBytes(5).toString('hex');
 const engine = process.env.TALERA_CONTAINER_ENGINE ?? 'docker';
@@ -38,12 +38,12 @@ async function ready() {
   throw new Error('Testanwendung wurde nicht erreichbar');
 }
 
-async function api(method, path, status, data) {
-  const headers = { origin, ...(cookie ? { cookie } : {}) };
+async function api(method, path, status, data, extraHeaders = {}) {
+  const headers = { origin, ...(cookie ? { cookie } : {}), ...extraHeaders };
   let body;
   if (Buffer.isBuffer(data)) {
     headers['Content-Type'] = 'application/octet-stream';
-    headers['X-File-Name'] = 'fixture.png';
+    headers['X-File-Name'] ??= 'fixture.png';
     body = data;
   } else if (data) {
     headers['Content-Type'] = 'application/json';
@@ -73,6 +73,22 @@ try {
   const image = await (await api('POST', versionPath + '/attachments', 201, fixturePng)).json();
   const path = '/attachments/' + image.id + '?download=1';
 
+  const activeInbox = randomUUID();
+  const publishedInbox = randomUUID();
+  await api('POST', '/inbox', 201, { id: activeInbox, draft: { content: 'Fixture Entwurf' } });
+  await api('POST', '/inbox', 201, { id: publishedInbox, draft: { title: 'Fixture Import' } });
+  const importedPath = '/inbox/' + publishedInbox;
+  const activeFile = await (await api('POST', '/inbox/' + activeInbox + '/attachments', 201, fixturePng,
+    { 'X-Inbox-Revision': '1' })).json();
+  const importedImage = await (await api('POST', importedPath + '/attachments', 201, fixturePng,
+    { 'X-Inbox-Revision': '1' })).json();
+  const importedPdf = await (await api('POST', importedPath + '/attachments', 201, samplePdf(),
+    { 'X-Inbox-Revision': '2', 'X-File-Name': 'fixture.pdf' })).json();
+  const ordered = await (await api('PUT', importedPath + '/attachments/order', 200,
+    { revision: 3, ids: [importedPdf.id, importedImage.id] })).json();
+  const publishRequest = { mode: 'story', revision: ordered.revision };
+  const receipt = await (await api('POST', importedPath + '/publish', 200, publishRequest)).json();
+
   compose(['down']);
   compose(['up', '-d']);
   await ready();
@@ -85,6 +101,14 @@ try {
   const catalog = await (await api('POST', '/catalog/search', 200, { collectionId: collection.id, filter: { q: 'testtext' } })).json();
   assert.deepEqual(catalog.items.map(item => item.id), [story.id]);
   console.log('Container-Neuerstellung: Sitzung, Märchentext, Quellenzuordnung, Originalbild und dynamische Sammlung erhalten.');
+
+  const imported = await (await api('GET', '/stories/' + receipt.storyId + '/versions/' + receipt.versionId, 200)).json();
+  assert.deepEqual(imported.attachments, [importedPdf, importedImage]);
+  assert.deepEqual(await (await api('POST', importedPath + '/publish', 200, publishRequest)).json(), receipt);
+  assert.deepEqual((await (await api('GET', '/inbox/' + activeInbox, 200)).json()).attachments, [activeFile]);
+  assert.deepEqual(Buffer.from(await (await api('GET', '/attachments/' + importedPdf.id + '?download=1', 200)).arrayBuffer()), samplePdf());
+  assert.deepEqual(Buffer.from(await (await api('GET', '/attachments/' + importedImage.id + '?download=1', 200)).arrayBuffer()), fixturePng);
+  console.log('Container-Neuerstellung: aktiver Entwurf, Übernahmebeleg, PDF und Seitenreihenfolge erhalten.');
 
   const db = ['exec', '-T', 'db'];
   const dump = compose([...db, 'pg_dump', '-U', 'postgres', '-Fc', 'talera'], undefined, true);
@@ -104,6 +128,18 @@ try {
        WHERE s.search_text LIKE '%persistenz%'`], undefined, true);
   assert.equal(restoredCollection.toString().trim(), 'Fixture Herkunft|Fixture Sammlung');
   console.log('Wiederherstellung: Originaldaten, Suchspalten, Herkunft und Sammlung stimmen überein.');
+  const restoredInbox = compose([...db, 'psql', '-U', 'postgres', '-d', 'talera_restore_test', '-At', '-v', 'ON_ERROR_STOP=1',
+    '-c', `SELECT i.id,a.id,a.page_position,encode(a.original,'hex'),encode(sha256(a.original),'hex')=a.sha256
+      FROM inbox_items i JOIN attachments a ON a.library_id=i.library_id AND
+        (a.inbox_id=i.id OR a.version_id=(i.receipt->>'versionId')::uuid)
+      ORDER BY i.draft IS NULL, a.page_position`], undefined, true).toString().trim();
+  assert.deepEqual(restoredInbox.split('\n'), [
+    [activeInbox, activeFile.id, 0, fixturePng.toString('hex'), 't'].join('|'),
+    [publishedInbox, importedPdf.id, 0, samplePdf().toString('hex'), 't'].join('|'),
+    [publishedInbox, importedImage.id, 1, fixturePng.toString('hex'), 't'].join('|'),
+  ]);
+  console.log('Wiederherstellung: aktive und übernommene Anhänge, Prüfsummen und Seitenpositionen stimmen überein.');
+
 } finally {
   // This project and its volume were generated exclusively for this test.
   const cleanup = spawnSync(engine, [...composeArgs, 'down', '--volumes'], { env, stdio: 'inherit' });

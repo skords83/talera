@@ -4,18 +4,24 @@ import { libraryText as t } from './strings.js';
 
 export type Page<T> = { items: T[]; nextOffset: number | null };
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export class ApiError extends Error {
+  constructor(readonly code: string) {
+    super(t.errors[code] ?? t.saveError);
+  }
+}
+
+export async function api<T>(path: string, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> {
   const response = await fetch('/api/v1' + path, {
     method,
     ...(body instanceof File ? {
-      body, headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(body.name) },
+      body, headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(body.name), ...headers },
     } : body !== undefined ? {
       body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
     } : {}),
   });
   if (!response.ok) {
     const code = (await response.json().catch(() => ({}))).code;
-    throw new Error(t.errors[code] ?? t.saveError);
+    throw new ApiError(code);
   }
   return response.status === 204 ? undefined as T : response.json();
 }

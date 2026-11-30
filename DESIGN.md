@@ -18,7 +18,7 @@ Die Desktop-Shell trennt Seitenleiste und Arbeitsbereich. Die Seitenleiste merkt
 Phase 3 ergänzt den Arbeitsbereich um die Filterspalte. Tablet und Smartphone erhalten dafür ein Panel beziehungsweise einen Drawer. Suche, Filter, Ergebnisanzahl, Sortierung und Sammlungsaktionen werden dann oberhalb der Treffer angeordnet.
 
 ## Navigation
-Die Hauptnavigation führt zu Bibliothek, Sammlungen, Märchenbüchern und weiteren Quellen. Verwaltung klappt Schlagwörter, Herkunft, Kulturkreise und Archiv auf. Einstellungen und Abmelden stehen im festen Fußbereich.
+Die Hauptnavigation führt zu Bibliothek, Posteingang, Sammlungen, Märchenbüchern und weiteren Quellen. Verwaltung klappt Schlagwörter, Herkunft, Kulturkreise und Archiv auf. Einstellungen und Abmelden stehen im festen Fußbereich.
 
 ## Detailseiten
 Märchenkopf mit Metadaten, Fassungswahl, Quelle, Tags, Lesen/Bearbeiten. Editor mit Autosave und Originalscan-Panel. Buchdetail mit Cover und verknüpften Märchen. Posteingang mit Seitenreihenfolge und Prüfzustand. Leseansicht ohne Navigation, einstellbare Typografie und Sepia-Thema.
@@ -60,3 +60,9 @@ Wortmarke und Schalter bilden den festen Kopf der Seitenleiste. Der mittlere Ber
 Verwaltung startet geschlossen, merkt sich die manuelle Auswahl im Browser und öffnet sich beim Wechsel auf eine Verwaltungsseite. Die aktive Unterseite bleibt im Menü sichtbar hervorgehoben, solange es geöffnet ist.
 
 Schnellfilter stehen direkt unter dem Bibliothekstitel. Sie zeigen jeden ausgewählten Status und Favoriten als gedrückte Schaltfläche. Die Leiste lässt sich auf schmalen Ansichten horizontal wischen und bringt bei Bedarf die neu aktivierte oder fokussierte Schaltfläche ins Sichtfeld. Die bestehende Filterleiste und der mobile Dialog steuern dieselben Kriterien. [Abnahmebilder und Prüfumfang](docs/phase-3.2.md)
+
+## Umsetzung in Phase 4
+
+Ein Lucide-Posteingangssymbol ergänzt die kompakte Navigation. Eine kleine Zählmarke erscheint nur bei aktiven Entwürfen und ist auch in der Symbolansicht verfügbar. Die Liste fasst Titel, Textstatus, Anhänge und Quelle zusammen. Einträge verwenden dieselben Formularelemente, Schriften und Farben wie die Bibliothek. Auf breiten Bildschirmen bleiben die Originalseiten neben dem Editor erreichbar. Bei schmaleren Größen führt eine Schaltfläche direkt zum Anhangsbereich.
+
+Seiten lassen sich per beschrifteten Pfeiltasten ordnen und in einem Vorschau-Dialog öffnen. PDFs erscheinen als Download in derselben Reihenfolge. Die Dateiauswahl erlaubt mehrere Dateien. Bei Touch-Eingabe erscheint zusätzlich ein Kamerafeld. Der native Übernahmedialog enthält mögliche Treffer mit Links auf die Fassungen sowie die beiden Übernahmewege. [Abnahmebilder und Prüfumfang](docs/phase-4.md)

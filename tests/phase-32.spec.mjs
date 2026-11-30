@@ -44,7 +44,7 @@ test('Verwaltung ist per Tastatur erreichbar, merkt die Auswahl und öffnet sich
   await page.goto('/');
   await expectStoryCatalog(page);
   const nav = page.locator('.sidebar').getByRole('navigation');
-  await expect(nav.getByRole('link')).toHaveText(['Bibliothek', 'Sammlungen', 'Märchenbücher', 'Weitere Quellen', 'Einstellungen']);
+  await expect(nav.getByRole('link')).toHaveText(['Bibliothek', 'Posteingang', 'Sammlungen', 'Märchenbücher', 'Weitere Quellen', 'Einstellungen']);
   await expect(nav.getByRole('button', { name: 'Abmelden' })).toBeVisible();
   await expect(admin(nav)).toHaveAttribute('aria-expanded', 'false');
   await nav.getByRole('link', { name: 'Weitere Quellen' }).focus();

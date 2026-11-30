@@ -40,7 +40,7 @@ export type RichDocument = z.infer<typeof richDocument>;
 export const attachmentOrder = z.strictObject({ revision, ids: z.array(id).min(1).max(50)
   .refine(ids => new Set(ids).size === ids.length) });
 export const versionFields = z.strictObject({
-  title: short, content: z.union([text(250000), richDocument.refine(doc => plainText(doc).length <= 250000)]).default(''), language: short,
+  title: short, summary: notes, content: z.union([text(250000), richDocument.refine(doc => plainText(doc).length <= 250000)]).default(''), language: short,
   translator: short, adapter: short, origin: short,
   originIds: organizationIds.optional(), cultureIds: organizationIds.optional(), tagIds: organizationIds.optional(),
   writtenTemplate: z.boolean().default(false),
@@ -69,7 +69,7 @@ export type StorySummary = StoryFields & {
 };
 export type Story = StorySummary & { versions: VersionSummary[] };
 export type Attachment = { id: string; name: string; size: number; mime: string };
-export type Version = VersionFields & VersionSummary & { attachments: Attachment[] };
+export type Version = VersionFields & VersionSummary & { summary: string; attachments: Attachment[] };
 export type Source = SourceFields & {
   id: string; revision: number; cover: Attachment | null; storyCount: number;
 };

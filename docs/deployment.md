@@ -89,7 +89,7 @@ done
 
 ## Backup, Restore und Updates
 
-Der PostgreSQL-Dump enthält Bibliothek, Originalbilder, Vorschauen, Konten, Sitzungen und Migrationshistorie. Lege regelmäßig sowie vor jedem Update einen Dump an und kopiere ihn verschlüsselt vom VPS weg. Bewahre die geprüfte Image-Referenz und die Stack-Konfiguration für die Wiederherstellung auf. Führe die folgenden Befehle in einem privaten Backup-Verzeichnis außerhalb des Git-Checkouts aus.
+Der PostgreSQL-Dump enthält Bibliothek, Posteingang, Übernahmebelege, Originaldateien, Bildvorschauen, Konten, Sitzungen und Migrationshistorie. Lege regelmäßig sowie vor jedem Update einen Dump an und kopiere ihn verschlüsselt vom VPS weg. Bewahre die geprüfte Image-Referenz und die Stack-Konfiguration für die Wiederherstellung auf. Führe die folgenden Befehle in einem privaten Backup-Verzeichnis außerhalb des Git-Checkouts aus.
 
 ```bash
 (
@@ -128,7 +128,7 @@ Für den Wiederherstellungsnachweis eine neue, isolierte Compose-Instanz mit eig
 )
 ```
 
-Die Initialisierung erzeugt die Rolle `talera` und eine leere Datenbank in deren Besitz. Der Restore erhält die Objektbesitzer. Er schlägt bei Konflikten fehl und rollt die Transaktion zurück. Für eine weitere Probe ein frisches Zielvolume verwenden. In der geschützten Wiederherstellungsinstanz Anmeldung, Märchentext, Quellenzuordnungen und Originaldownload prüfen. Bei einem Sicherheitsvorfall vor Freigabe alte Sitzungen per `DELETE FROM sessions;` in der wiederhergestellten Datenbank widerrufen und betroffene Zugangsdaten rotieren.
+Die Initialisierung erzeugt die Rolle `talera` und eine leere Datenbank in deren Besitz. Der Restore erhält die Objektbesitzer. Er schlägt bei Konflikten fehl und rollt die Transaktion zurück. Für eine weitere Probe ein frisches Zielvolume verwenden. In der geschützten Wiederherstellungsinstanz Anmeldung, Märchentext, Quellenzuordnungen, einen aktiven Posteingangsentwurf und Originaldownloads übernommener Anhänge prüfen. Bei einem Sicherheitsvorfall vor Freigabe alte Sitzungen per `DELETE FROM sessions;` in der wiederhergestellten Datenbank widerrufen und betroffene Zugangsdaten rotieren.
 
 Für ein Update Backup prüfen, `TALERA_IMAGE` auf den freigegebenen Digest setzen, in Dockhand neu bereitstellen und HTTPS-Abnahme wiederholen. Das Datenbank-Volume beim Neuaufsetzen oder Update behalten. Ein App-Rollback mit alter Image-Referenz ist möglich, solange die Migrationshistorie kompatibel ist. Im anderen Fall den zum alten Image gehörenden Dump in einem neuen Volume wiederherstellen. Vor der Umschaltung Schreibzugriffe stoppen und den bisherigen Stand gesichert behalten. [PostgreSQL 17 zu Dump und Restore](https://www.postgresql.org/docs/17/backup-dump.html)
 

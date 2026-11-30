@@ -5,9 +5,10 @@ import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { createApp } from '../apps/api/dist/app.js';
 import { createOwner } from '../apps/api/dist/auth.js';
+import { withLibrary } from '../apps/api/dist/library.js';
 import { migrate } from '../apps/api/dist/database.js';
-import { plainText, sourceFields, storyFields, versionFields } from '../packages/domain/dist/index.js';
-import { fixturePng, owner, testDatabaseUrl } from './fixtures.mjs';
+import { inboxCreate, plainText, sourceFields, storyFields, versionFields } from '../packages/domain/dist/index.js';
+import { fixturePng, owner, samplePdf, testDatabaseUrl } from './fixtures.mjs';
 
 const connectionString = testDatabaseUrl();
 const schema = 'library_' + randomBytes(8).toString('hex');
@@ -453,4 +454,181 @@ test('Zählabfragen teilen Katalogbedingungen und Bibliotheksgrenzen', async () 
   assert.equal(await count({ filter, archived: true }), 1);
   assert.equal((await totals())[dynamic.id], 0);
   assert.equal((await totals())[manual.id], 0);
+});
+
+const newInbox = (draft = {}, id = randomUUID()) => call('POST', '/inbox', { id, draft }, { status: 201 }).then(result => result.json());
+const inboxPath = item => '/inbox/' + item.id;
+const readInbox = item => call('GET', inboxPath(item)).then(result => result.json());
+const uploadInbox = (item, revision, title, bytes = fixturePng, status = 201) =>
+  call('POST', inboxPath(item) + '/attachments', bytes, { status,
+    headers: { ...uploadHeaders, 'x-file-name': encodeURIComponent(title), 'x-inbox-revision': String(revision) } });
+
+test('Posteingang speichert unvollständige Entwürfe idempotent, zeigt Metadaten und schützt Revisionen', async () => {
+  const item = await newInbox({ content: 'Ein synthetisches Fragment.' });
+  assert.deepEqual(await newInbox({ content: 'Ein synthetisches Fragment.' }, item.id), item);
+  assert.equal((await call('POST', '/inbox', { id: item.id, draft: {} }, { status: 409 })).json().code, 'IMPORT_KEY_CONFLICT');
+  const original = await readInbox(item);
+  assert.equal(original.draft.title, '');
+  assert.equal(original.origin, 'manual');
+  const draft = { ...original.draft, title: 'Testfragment', content: { type: 'doc', content: [{
+    type: 'paragraph', content: [{ type: 'text', text: 'Ein synthetisches Fragment.', marks: [{ type: 'bold' }] }],
+  }] }, sourceNote: 'Fixture-Sammlung', pages: '8–9' };
+  const updated = (await call('PUT', inboxPath(item), { revision: original.revision, draft })).json();
+  assert.equal(updated.revision, original.revision + 1);
+  assert.deepEqual((await readInbox(item)).draft, draft);
+  assert.equal((await call('PUT', inboxPath(item), { revision: original.revision, draft }, { status: 409 })).json().code, 'REVISION_CONFLICT');
+  const list = (await call('GET', '/inbox')).json();
+  const entry = list.items.find(entry => entry.id === item.id);
+  assert.equal(entry.hasText, true);
+  assert.equal(entry.sourceNote, draft.sourceNote);
+  assert.equal(entry.pages, draft.pages);
+  assert.ok(Date.parse(entry.updatedAt) >= Date.parse(entry.createdAt));
+  const catalog = (await call('POST', '/catalog/search', { filter: { q: 'Testfragment' } })).json();
+  assert.equal(catalog.total, 0);
+  await call('DELETE', inboxPath(item), { revision: updated.revision }, { status: 204 });
+  await call('GET', inboxPath(item), undefined, { status: 404 });
+  assert.deepEqual(await newInbox({ content: 'Ein synthetisches Fragment.' }, item.id), item);
+  await call('GET', inboxPath(item), undefined, { status: 404 });
+});
+
+test('Reine Bildaufnahme, PDF, Reihenfolge, Einzelentfernung und atomare Übernahme mit unveränderten Originalen', async () => {
+  const term = (await call('POST', '/taxonomy', { kind: 'tag', name: 'Fixture Nachtlicht', parentId: null }, { status: 201 })).json();
+  const item = await newInbox();
+  const path = inboxPath(item);
+  const first = (await uploadInbox(item, 1, '01.png')).json();
+  const second = (await uploadInbox(item, 2, '02.png')).json();
+  const imageOnly = await readInbox(item);
+  assert.equal(imageOnly.draft.content, '');
+  assert.deepEqual(imageOnly.attachments, [first, second]);
+  const pdf = (await uploadInbox(item, 3, 'Quelle.pdf', samplePdf())).json();
+  const disposable = (await uploadInbox(item, 4, 'Zusatz.png')).json();
+  await uploadInbox(item, 5, 'zu-gross.png', Buffer.alloc(8 * 1024 * 1024 + 1), 413);
+  assert.equal((await uploadInbox(item, 5, 'falsch.png', Buffer.from('Text'), 415)).json().code, 'INVALID_INBOX_FILE');
+  assert.equal((await uploadInbox(item, 5, 'unvollständig.pdf', Buffer.from('%PDF-1.4\n'), 415)).json().code, 'INVALID_PDF');
+  const uploaded = await readInbox(item);
+  assert.deepEqual(uploaded.attachments, [first, second, pdf, disposable]);
+  await call('GET', '/attachments/' + pdf.id, undefined, { status: 404 });
+  const removed = (await call('DELETE', path + '/attachments/' + disposable.id, { revision: uploaded.revision })).json();
+  await call('DELETE', '/attachments/' + first.id, undefined, { status: 404 });
+  const arranged = (await call('PUT', path + '/attachments/order', {
+    ids: [second.id, first.id, pdf.id], revision: removed.revision,
+  })).json();
+  assert.deepEqual(arranged.attachments, [second, first, pdf]);
+  const noTitle = (await call('POST', path + '/publish', { mode: 'story', revision: arranged.revision }, { status: 400 })).json();
+  assert.equal(noTitle.code, 'INBOX_TITLE_REQUIRED');
+  const edited = (await call('PUT', path, { revision: arranged.revision,
+    draft: { ...arranged.draft, title: 'Fixture Nachtlaterne', summary: 'Zusammenfassung', origin: 'Testregion',
+      tagIds: [term.id], sourceNote: 'Synthetische Vorlage', pages: '7–8' } })).json();
+  const input = { mode: 'story', revision: edited.revision };
+  const [receipt, retry] = await Promise.all([call('POST', path + '/publish', input), call('POST', path + '/publish', input)]);
+  assert.deepEqual(receipt.json(), retry.json());
+  const { storyId, versionId } = receipt.json();
+  const tale = (await call('GET', '/stories/' + storyId)).json();
+  assert.equal(tale.status, 'collected');
+  assert.equal(tale.summary, 'Zusammenfassung');
+  assert.equal(tale.origin, 'Testregion');
+  assert.deepEqual(tale.tagIds, [term.id]);
+  assert.equal(tale.versions.length, 1);
+  const version = (await call('GET', versionPath(tale, versionId))).json();
+  assert.equal(version.sources[0].detail, 'Synthetische Vorlage');
+  assert.equal(version.sources[0].pages, '7–8');
+  assert.deepEqual(version.attachments, [second, first, pdf]);
+  assert.equal((await call('GET', '/attachments/' + second.id + '?download=1')).rawPayload.compare(fixturePng), 0);
+  assert.equal((await call('GET', '/attachments/' + pdf.id + '?download=1')).rawPayload.compare(samplePdf()), 0);
+  await call('GET', path, undefined, { status: 404 });
+  await call('POST', path + '/publish', { ...input, status: 'planned' }, { status: 409 });
+  await call('DELETE', path + '/attachments/' + first.id, { revision: edited.revision }, { status: 404 });
+  await call('GET', '/attachments/' + first.id);
+});
+
+test('Duplikatvorschläge erkennen Fassungen und Quellen. Übernahme ergänzt eine eigene Fassung', async () => {
+  const book = await insertBook('Fixture-Sammlung der Leuchtsteine');
+  const story = await insertStory('Die Leuchtsteine am Testhang', { title: 'Der siebte Leuchtstein', content: '## Eine helle Nacht',
+    sources: [{ sourceId: book.id, pages: '42' }] });
+  const item = await newInbox({ title: 'Der siebte Leuchtsteine', summary: 'Weitere Fassung in Kurzform',
+    content: '  **EINE**  helle\nNacht ', sources: [{ sourceId: book.id, pages: '51' }] });
+  const matches = (await call('GET', inboxPath(item) + '/duplicates')).json();
+  assert.deepEqual(matches.find(match => match.storyId === story.id), {
+    storyId: story.id, title: story.title, versionId: story.preferredVersionId, versionTitle: 'Der siebte Leuchtstein',
+    archived: false, similarTitle: true, sameText: true, sameSource: true,
+  });
+  const previousVersion = (await call('GET', versionPath(story))).json();
+  const receipt = (await call('POST', inboxPath(item) + '/publish', { mode: 'version', storyId: story.id, revision: 1 })).json();
+  const result = (await call('GET', storyPath(story))).json();
+  assert.equal(result.preferredVersionId, story.preferredVersionId);
+  assert.equal(result.title, story.title);
+  assert.equal(result.versions.length, 2);
+  assert.deepEqual((await call('GET', versionPath(story))).json(), previousVersion);
+  const addition = (await call('GET', versionPath(story, receipt.versionId))).json();
+  assert.equal(addition.summary, 'Weitere Fassung in Kurzform');
+  assert.deepEqual(addition.sources, [{ sourceId: book.id, pages: '51', detail: '' }]);
+});
+
+test('Fehlgeschlagene Übernahme rollt Märchen, Fassung, Zitat und Anhangsverschiebung zurück', async () => {
+  const item = await newInbox({ title: 'Fixture Rollback', sourceNote: 'Vorläufige Notiz' });
+  const attachment = (await uploadInbox(item, 1, 'rollback.png')).json();
+  const before = await readInbox(item);
+  const path = inboxPath(item);
+  const { rows: [{ total: sourceCount }] } = await pool.query('SELECT count(*)::int AS total FROM sources');
+  await pool.query(`CREATE FUNCTION fail_fixture_publish() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'fixture'; END $$;
+    CREATE TRIGGER fail_fixture_publish BEFORE UPDATE OF receipt ON inbox_items
+    FOR EACH ROW EXECUTE FUNCTION fail_fixture_publish()`);
+  try {
+    await call('POST', path + '/publish', { mode: 'story', revision: before.revision }, { status: 500 });
+    assert.deepEqual(await readInbox(item), before);
+    const result = (await call('POST', '/catalog/search', { filter: { q: 'Fixture Rollback' } })).json();
+    assert.equal(result.total, 0);
+    assert.equal((await pool.query('SELECT count(*)::int AS total FROM sources')).rows[0].total, sourceCount);
+    assert.equal((await call('GET', '/attachments/' + attachment.id + '?download=1')).rawPayload.compare(fixturePng), 0);
+  } finally {
+    await pool.query('DROP TRIGGER fail_fixture_publish ON inbox_items');
+    await pool.query('DROP FUNCTION fail_fixture_publish()');
+  }
+  const receipt = (await call('POST', path + '/publish', { mode: 'story', revision: before.revision, status: 'planned' })).json();
+  assert.equal((await call('GET', '/stories/' + receipt.storyId)).json().status, 'planned');
+});
+
+test('Konten sehen, ändern und löschen gegenseitig weder Entwürfe noch Entwurfsanhänge', async () => {
+  const item = await newInbox({});
+  const { id } = (await uploadInbox(item, 1, 'privat.png')).json();
+  const { id: pdf } = (await uploadInbox(item, 2, 'privat.pdf', samplePdf())).json();
+  const draft = await readInbox(item);
+  const path = inboxPath(item);
+  const foreign = { cookie: other, status: 404 };
+  assert.equal((await call('GET', '/inbox/count', undefined, { cookie: other })).json().total, 0);
+  assert.deepEqual((await call('GET', '/inbox', undefined, { cookie: other })).json().items, []);
+  await call('GET', path, undefined, foreign);
+  await call('GET', path + '/duplicates', undefined, foreign);
+  await call('GET', '/attachments/' + id, undefined, foreign);
+  await call('GET', '/attachments/' + pdf + '?download=1', undefined, foreign);
+  await call('PUT', path, { draft: {}, revision: draft.revision }, foreign);
+  await call('POST', path + '/publish', { mode: 'story', revision: draft.revision }, foreign);
+  await call('DELETE', path, { revision: draft.revision }, foreign);
+  await call('DELETE', path + '/attachments/' + id, { revision: draft.revision }, foreign);
+  const [user] = (await pool.query(`WITH another AS (
+      INSERT INTO users (login,password_hash) SELECT 'fixture-same-library',password_hash FROM users
+      WHERE login=$1 RETURNING id
+    ) INSERT INTO memberships SELECT another.id,m.library_id,'owner'
+      FROM another JOIN users u ON u.login=$1 JOIN memberships m ON m.user_id=u.id RETURNING user_id`, [owner.login])).rows;
+  try {
+    const sameLibrary = await signIn('fixture-same-library');
+    await call('GET', path, undefined, { ...foreign, cookie: sameLibrary });
+    await call('GET', '/attachments/' + id, undefined, { ...foreign, cookie: sameLibrary });
+    assert.equal((await call('GET', '/inbox/count', undefined, { cookie: sameLibrary })).json().total, 0);
+  } finally {
+    await pool.query('DELETE FROM users WHERE id=$1', [user.user_id]);
+  }
+  await call('DELETE', path, { revision: draft.revision }, { status: 204 });
+  await call('GET', '/attachments/' + id, undefined, { status: 404 });
+  await call('GET', '/attachments/' + pdf + '?download=1', undefined, { status: 404 });
+});
+
+test('Der gemeinsame Importdienst kennzeichnet spätere MCP-Entwürfe und erlaubt keine REST-Herkunftsvorgabe', async () => {
+  const { rows: [user] } = await pool.query('SELECT id FROM users WHERE login=$1', [owner.login]);
+  const input = inboxCreate.parse({ id: randomUUID(), draft: { content: 'Externer synthetischer Entwurf.' } });
+  const created = await withLibrary(pool, { userId: user.id }, true, service => service.inbox.create(input, 'mcp'));
+  assert.equal((await readInbox(created)).origin, 'mcp');
+  await call('POST', '/inbox', { id: randomUUID(), draft: {}, origin: 'mcp' }, { status: 400 });
+  await call('DELETE', inboxPath(created), { revision: 1 }, { status: 204 });
 });
