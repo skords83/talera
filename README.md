@@ -5,7 +5,7 @@ Talera ist eine selbstgehostete, responsive PWA für schriftlich vorliegende Mä
 
 Die geschützte Bibliothek verwaltet Märchen mit mehreren Fassungen, eigenständige Bücher und weitere Quellen. Jede Fassung kann formatierte Texte, Seitenangaben und Originalbilder enthalten. Die bevorzugte Fassung öffnet sich im Märchendetail. Der Lesemodus bietet einstellbare Typografie und ein Sepia-Farbschema.
 
-Die Bibliothek bietet eine serverseitige Suche über alle Fassungen, Filter, geografische Herkunftshierarchien, Kulturkreise und verwaltete Schlagwörter. Persönliche Sammlungen lassen sich manuell zusammenstellen oder über gespeicherte Filter automatisch befüllen.
+Die Bibliothek bietet Schnellfilter für Status und Favoriten, eine serverseitige Suche über alle Fassungen, Filter, geografische Herkunftshierarchien, Kulturkreise und verwaltete Schlagwörter. Persönliche Sammlungen lassen sich manuell zusammenstellen oder über gespeicherte Filter automatisch befüllen.
 
 ## Lokaler Start
 
@@ -63,6 +63,7 @@ Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicheru
 - [Phase 2.1 und Abnahmebilder](docs/phase-2.1.md)
 - [Phase 3 und Abnahmebilder](docs/phase-3.md)
 - [Phase 3.1 und responsive Abnahme](docs/phase-3.1.md)
+- [Phase 3.2 und Abnahmebilder](docs/phase-3.2.md)
 
 ## Entscheidungen
 Fachlicher Umfang und Designrichtung wurden gemeinsam abgestimmt. Konkrete Implementierungsdetails in diesen Dateien sind Vorschläge, insbesondere Authentifizierung, Datenbankschema, API-Verträge und Offline-Strategie. Vor Implementierung auf Kompatibilität prüfen. Keine externe KI-API als Voraussetzung.

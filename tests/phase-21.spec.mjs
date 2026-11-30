@@ -51,7 +51,7 @@ test('Bibliothek, einklappbare Navigation, getrennte Ansichten und Formularberei
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Liste' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Bibliothek', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Karten' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await page.getByLabel('Titel', { exact: true }).fill('Fixture Formular');

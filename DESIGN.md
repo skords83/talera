@@ -18,7 +18,7 @@ Die Desktop-Shell trennt Seitenleiste und Arbeitsbereich. Die Seitenleiste merkt
 Phase 3 ergänzt den Arbeitsbereich um die Filterspalte. Tablet und Smartphone erhalten dafür ein Panel beziehungsweise einen Drawer. Suche, Filter, Ergebnisanzahl, Sortierung und Sammlungsaktionen werden dann oberhalb der Treffer angeordnet.
 
 ## Navigation
-Die Gruppe Bibliothek führt zu allen Märchen und zum Archiv. Die Gruppe Quellen führt zu Märchenbüchern und weiteren Quellen. Einstellungen und Abmelden stehen unten im Kontobereich. Die Navigation wächst mit den umgesetzten Funktionen der folgenden Phasen.
+Die Hauptnavigation führt zu Bibliothek, Sammlungen, Märchenbüchern und weiteren Quellen. Verwaltung klappt Schlagwörter, Herkunft, Kulturkreise und Archiv auf. Einstellungen und Abmelden stehen im festen Fußbereich.
 
 ## Detailseiten
 Märchenkopf mit Metadaten, Fassungswahl, Quelle, Tags, Lesen/Bearbeiten. Editor mit Autosave und Originalscan-Panel. Buchdetail mit Cover und verknüpften Märchen. Posteingang mit Seitenreihenfolge und Prüfzustand. Leseansicht ohne Navigation, einstellbare Typografie und Sepia-Thema.
@@ -42,7 +42,7 @@ Die [technische Dokumentation und Abnahmebilder](docs/phase-2.1.md) ergänzen di
 
 Der Märchenkatalog zeigt ab 75 rem eine einklappbare Filterspalte zwischen Hauptnavigation und Ergebnissen. Darunter öffnet „Filter“ einen modalen Dialog mit Escape-Bedienung und Fokusrückgabe. Ausklappbare Filtergruppen, Suchfelder in langen Optionenlisten und einzeln entfernbare Chips halten die Trefferansicht kompakt. Die Karten und Listen verwenden die Schriften, Farbwerte und Grundgestaltung aus Phase 2.1.
 
-Favoriten, die drei Statusansichten und „Meine Sammlungen“ sind direkt in der Navigation. Sammlungen bleiben über eine durchsuchbare Übersichtsseite erreichbar. Schlagwörter, Herkunft und Kulturkreise haben eigene Verwaltungsansichten. Die Aufnahme und Fassungsbearbeitung bieten vorhandene Einträge als durchsuchbare Vorschläge an. Geografische Hierarchiepfade und Hinweise auf ungeprüfte Altangaben sind sichtbar. [Abnahmebilder](docs/phase-3.md)
+In Phase 3 lagen Favoriten, die drei Statusansichten und „Meine Sammlungen“ direkt in der Navigation. Sammlungen bleiben über eine durchsuchbare Übersichtsseite erreichbar. Schlagwörter, Herkunft und Kulturkreise haben eigene Verwaltungsansichten. Die Aufnahme und Fassungsbearbeitung bieten vorhandene Einträge als durchsuchbare Vorschläge an. Geografische Hierarchiepfade und Hinweise auf ungeprüfte Altangaben sind sichtbar. [Abnahmebilder](docs/phase-3.md)
 
 ## Umsetzung in Phase 3.1
 
@@ -51,3 +51,12 @@ Der Katalog bündelt Suche, Sortierung und Ansicht über den Ergebnissen. Auf Sm
 Herkunftsverwaltung und Filter nutzen denselben ausklappbaren Baum. Die Suche zeigt die passenden Zweige mit ihrem Kontext. Schlagwörter stehen unter aufklappbaren Gruppennamen mit Anzahl. Anlage und Bearbeitung öffnen sich als native Dialoge. Im mobilen Filterdialog bleiben Kopf und Fuß sichtbar, während der Inhalt scrollt. Die Schaltfläche im Fuß zeigt die aktuelle Trefferzahl und schließt den Dialog. Filter wirken sofort und bleiben beim erneuten Öffnen ausgewählt.
 
 Platzhalter nutzen den vorhandenen Text-Token für sekundäre Informationen mit voller Deckkraft. Die Abnahme umfasst Tastaturfokus, Touch und beide Farbschemata. [Abnahmebilder und Prüfumfang](docs/phase-3.1.md)
+
+
+## Umsetzung in Phase 3.2
+
+Wortmarke und Schalter bilden den festen Kopf der Seitenleiste. Der mittlere Bereich scrollt bei Bedarf mit einer schmalen, an das Farbschema angepassten Browser-Scrollbar. Desktop-Einträge sind 38 px hoch. Der mobile Drawer und Geräte mit grobem Zeiger erhalten mindestens 44 px hohe Menüziele. Die eingeklappte Desktop-Navigation bietet dieselben Ziele als beschriftete Symbole.
+
+Verwaltung startet geschlossen, merkt sich die manuelle Auswahl im Browser und öffnet sich beim Wechsel auf eine Verwaltungsseite. Die aktive Unterseite bleibt im Menü sichtbar hervorgehoben, solange es geöffnet ist.
+
+Schnellfilter stehen direkt unter dem Bibliothekstitel. Sie zeigen jeden ausgewählten Status und Favoriten als gedrückte Schaltfläche. Die Leiste lässt sich auf schmalen Ansichten horizontal wischen und bringt bei Bedarf die neu aktivierte oder fokussierte Schaltfläche ins Sichtfeld. Die bestehende Filterleiste und der mobile Dialog steuern dieselben Kriterien. [Abnahmebilder und Prüfumfang](docs/phase-3.2.md)

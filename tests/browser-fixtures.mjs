@@ -23,7 +23,7 @@ export async function createBrowserAccount(name = 'Meine Bibliothek') {
 }
 
 export function expectStoryCatalog(page) {
-  return expect(page.getByRole('main').getByRole('heading', { name: 'Alle Märchen', exact: true })).toBeVisible();
+  return expect(page.getByRole('main').getByRole('heading', { name: 'Bibliothek', exact: true })).toBeVisible();
 }
 
 export async function submitSignIn(page, status = 204) {

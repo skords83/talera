@@ -35,7 +35,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await section.getByRole('button', { name: 'Bild hochladen' }).click();
   await expect(section.getByRole('img', { name: 'cover.png' })).toBeVisible();
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Bibliothek', exact: true }).click();
   await section.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await section.getByRole('textbox', { name: 'Titel', exact: true }).fill(story);
   const editor = section.getByRole('textbox', { name: 'Märchentext' });
@@ -105,7 +105,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await section.getByRole('button', { name: 'Als bevorzugte Fassung wählen' }).click();
   await expect(section.getByRole('link', { name: 'Fixture Zweitfassung · Bevorzugt' })).toBeVisible();
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Bibliothek', exact: true }).click();
   await section.getByRole('button', { name: 'Liste', exact: true }).click();
   await expect(section.getByRole('button', { name: 'Liste', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await section.getByRole('link', { name: story, exact: true }).click();
@@ -117,7 +117,7 @@ test('Buch, unbekannte Quelle, formatierter Text, Originalseite und bevorzugte F
   await expect(section.getByRole('img', { name: 'seite.png' })).toHaveCount(0);
   await expect(section.getByText('Noch keine Originalseiten vorhanden.')).toBeVisible();
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Bibliothek', exact: true }).click();
   await section.getByRole('link', { name: 'Märchen aufnehmen' }).click();
   await section.getByRole('textbox', { name: 'Titel', exact: true }).fill(secondStory);
   await section.getByRole('button', { name: 'Quellenangabe hinzufügen' }).click();
@@ -154,8 +154,9 @@ test('Metadaten bearbeiten und Märchen auf Mobilbreite archivieren, wiederherst
   await menu.click();
   await expect(section.getByRole('button', { name: 'Wiederherstellen' })).toBeVisible();
   await page.getByRole('button', { name: 'Navigation' }).click();
-  await page.getByRole('dialog', { name: 'Navigation', exact: true })
-    .getByRole('link', { name: 'Archiv', exact: true }).click();
+  const navigation = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  await navigation.getByRole('button', { name: 'Verwaltung' }).click();
+  await navigation.getByRole('link', { name: 'Archiv', exact: true }).click();
   await section.getByRole('link', { name: title }).click();
   await menu.click();
   await section.getByRole('button', { name: 'Wiederherstellen' }).click();
@@ -163,7 +164,7 @@ test('Metadaten bearbeiten und Märchen auf Mobilbreite archivieren, wiederherst
   await expect(section.getByRole('button', { name: 'Archivieren' })).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await section.getByRole('button', { name: 'Endgültig löschen' }).click();
-  await expect(section.getByRole('heading', { name: 'Alle Märchen' })).toBeVisible();
+  await expect(section.getByRole('heading', { name: 'Bibliothek' })).toBeVisible();
   await expect(section.getByRole('link', { name: title })).toHaveCount(0);
 });
 
@@ -197,7 +198,7 @@ test('Autosave meldet Konflikte und ein zweites Konto kann private Anhänge nich
 
   await Promise.all([
     page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
-    page.getByRole('navigation').getByRole('link', { name: 'Alle Märchen', exact: true }).click(),
+    page.getByRole('navigation').getByRole('link', { name: 'Bibliothek', exact: true }).click(),
   ]);
   await expect(page).toHaveURL(url => url.hash === '#' + route + '/edit');
   await expect(editor).toHaveText('Fixture ungespeicherte Eingabe');

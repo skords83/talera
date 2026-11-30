@@ -129,9 +129,8 @@ export function SortControls({ filter, change }: { filter: CatalogFilter; change
   </div>;
 }
 
-export function Filters({ filter, change, options, fixedStatus, fixedFavorite }: {
+export function Filters({ filter, change, options }: {
   filter: CatalogFilter; change: (filter: CatalogFilter) => void; options: FilterOptions;
-  fixedStatus?: boolean; fixedFavorite?: boolean;
 }) {
   const { terms, collections, sources } = options;
   const update = <K extends keyof CatalogFilter>(key: K, value: CatalogFilter[K]) => change({ ...filter, [key]: value });
@@ -143,9 +142,9 @@ export function Filters({ filter, change, options, fixedStatus, fixedFavorite }:
     update(key, seconds);
   }
   return <div className="filter-controls">
-    {!fixedFavorite && <Check checked={filter.favorite} change={value => update('favorite', value)}>{o.favorites}</Check>}
-    {!fixedStatus && <ChoiceList label={t.status} choices={Object.entries(t.statusNames).map(([id, label]) => ({ id, label }))}
-      selected={filter.statuses} change={ids => update('statuses', ids as CatalogFilter['statuses'])} initialOpen />}
+    <Check checked={filter.favorite} change={value => update('favorite', value)}>{o.favorites}</Check>
+    <ChoiceList label={t.status} choices={Object.entries(t.statusNames).map(([id, label]) => ({ id, label }))}
+      selected={filter.statuses} change={ids => update('statuses', ids as CatalogFilter['statuses'])} initialOpen />
     <details className="filter-group">
       <summary>{o.origins}{filter.origins.length > 0 && <span className="filter-number">{filter.origins.length}</span>}</summary>
       {terms.filter(term => term.kind === 'origin').length > 7 && <input type="search" aria-label={o.termSearch(o.origins)}

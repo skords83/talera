@@ -10,8 +10,8 @@ import { ActiveFilters, ClassificationText, emptyFilter, Filters, SortControls, 
 import type { FilterOptions } from './organization-controls.js';
 import { CollectionsView, StoryCollections, TaxonomyView } from './organization-views.js';
 
-import { Archive, Bookmark, BookOpen, Clock3, BookOpenCheck, BookOpenText, Layers, LibraryBig, ChevronLeft, ChevronRight, Ellipsis, FileText,
-  LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, SlidersHorizontal, Star, Tags, Globe, Users, Folder, UserRound, X } from 'lucide-react';
+import { Archive, BookOpen, Clock3, Layers, BookOpenText, LibraryBig, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileText,
+  LayoutGrid, List, LogOut, Menu, Plus, Settings as SettingsIcon, SlidersHorizontal, Tags, Globe, Users, Folder, UserRound, X } from 'lucide-react';
 import { Material } from './material.js';
 
 const storyPath = (id: string) => '/stories/' + id;
@@ -100,6 +100,53 @@ function CardFavorite({ initial, refresh }: { initial: StorySummary; refresh?: (
   </div>;
 }
 
+type Status = CatalogFilter['statuses'][number];
+
+const isAdministration = (path: string) => /^\/(archive|taxonomy)([/?]|$)/.test(path);
+
+function libraryPath(path: string) {
+  const [route, query] = path.split('?');
+  const params = new URLSearchParams(query);
+  if (route === '/favorites') params.set('favorite', 'true');
+  else if (route === '/collected' || route === '/planned' || route === '/repertoire') params.set('status', route.slice(1));
+  else return path;
+  return '/?' + params.toString();
+}
+
+function QuickFilters({ filter, change }: { filter: CatalogFilter; change: (next: CatalogFilter) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const pressed = useRef<HTMLButtonElement[]>([]);
+  function reveal(button: HTMLButtonElement | undefined) {
+    const container = strip.current;
+    if (!container || !button) return;
+    const bounds = container.getBoundingClientRect();
+    const target = button.getBoundingClientRect();
+    if (target.left < bounds.left + 3) container.scrollLeft += target.left - bounds.left - 3;
+    else if (target.right > bounds.right - 3) container.scrollLeft += target.right - bounds.right + 3;
+  }
+  useEffect(() => {
+    const buttons = Array.from(strip.current?.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]') ?? []);
+    const newlyPressed = buttons.findLast(button => !pressed.current.includes(button));
+    pressed.current = buttons;
+    const focused = document.activeElement;
+    reveal(focused instanceof HTMLButtonElement && strip.current?.contains(focused) ? focused : newlyPressed ?? buttons.at(-1));
+  }, [filter.favorite, filter.statuses]);
+
+  return <div ref={strip} className="quick-filters" role="group" aria-label={o.quickFilters}>
+    <button type="button" className="quiet" aria-pressed={!filter.favorite && !filter.statuses.length}
+      onFocus={event => reveal(event.currentTarget)} onClick={() => change({ ...filter, favorite: false, statuses: [] })}>{t.all}</button>
+    <button type="button" className="quiet" aria-pressed={filter.favorite}
+      onFocus={event => reveal(event.currentTarget)} onClick={() => change({ ...filter, favorite: !filter.favorite })}>{o.favorites}</button>
+    {(Object.keys(t.statusNames) as Status[]).map(status => {
+      const active = filter.statuses.includes(status);
+      return <button key={status} type="button" className="quiet" aria-pressed={active}
+        onFocus={event => reveal(event.currentTarget)} onClick={() => change({
+          ...filter, statuses: active ? filter.statuses.filter(value => value !== status) : [status],
+        })}>{t.statusNames[status]}</button>;
+    })}
+  </div>;
+}
+
 function Stories({ archived, status, favorite, collectionId }: {
   archived: boolean; status?: StorySummary['status']; favorite?: boolean; collectionId?: string;
 }) {
@@ -116,7 +163,8 @@ function StoryResults({ archived, status, favorite, collection, options }: {
 }) {
   const [layout, setLayout] = useLayout('talera-layout');
   const [filter, setFilter] = useState<CatalogFilter>(() => ({
-    ...emptyFilter, sort: collection?.filter?.criteria.sort ?? 'title', descending: collection?.filter?.criteria.descending ?? false,
+    ...emptyFilter, statuses: status ? [status] : [], favorite: Boolean(favorite),
+    sort: collection?.filter?.criteria.sort ?? 'title', descending: collection?.filter?.criteria.descending ?? false,
   }));
   const [query, setQuery] = useState('');
   const searchInput = useRef<HTMLInputElement>(null);
@@ -132,9 +180,7 @@ function StoryResults({ archived, status, favorite, collection, options }: {
     if (next.q !== filter.q) setQuery(next.q);
     setFilter(next);
   }
-  const criteria = catalogFilter.safeParse({
-    ...filter, statuses: status ? [status] : filter.statuses, favorite: favorite || filter.favorite,
-  });
+  const criteria = catalogFilter.safeParse(filter);
   const input = { archived, filter: criteria.data, collectionId: collection?.id };
   const serializedInput = JSON.stringify(input);
   const results = useRemote<CatalogPage<StorySummary>>(criteria.success ? '/catalog/search' : null, serializedInput);
@@ -142,7 +188,7 @@ function StoryResults({ archived, status, favorite, collection, options }: {
     filter.tags.length || filter.themesAll || filter.sources.length || filter.unknownSource || filter.collections.length || filter.unknownDuration ||
     filter.minDuration !== undefined || filter.maxDuration !== undefined);
   const termNames = new Map(options.terms.map(term => [term.id, term]));
-  const favoriteAffectsResults = filter.favorite || favorite || collection?.filter?.criteria.favorite
+  const favoriteAffectsResults = filter.favorite || collection?.filter?.criteria.favorite
     || filter.collections.length > 0 || filter.sort === 'updated';
   function refreshFavorite() {
     if (!favoriteAffectsResults) return;
@@ -150,7 +196,7 @@ function StoryResults({ archived, status, favorite, collection, options }: {
     setCatalogRevision(revision => revision + 1);
     results.reload();
   }
-  const controls = <Filters filter={filter} change={change} options={options} fixedStatus={Boolean(status)} fixedFavorite={favorite} />;
+  const controls = <Filters filter={filter} change={change} options={options} />;
   return <div className={'story-workspace' + (wideOpen ? ' filters-expanded' : '')}>
     {wideOpen && <aside className="catalog-filters" aria-label={o.filters}>
       <div className="section-head"><h3>{o.filters}</h3>
@@ -186,12 +232,13 @@ function StoryResults({ archived, status, favorite, collection, options }: {
       </div>
     </dialog>
     <section className="story-results">
-      <div className="section-head page-head"><h2>{collection?.name ?? (archived ? t.archive : status ? t.statusNames[status] : favorite ? o.favorites : t.all)}</h2>
+      <div className="section-head page-head"><h2>{collection?.name ?? (archived ? t.archive : t.library)}</h2>
         {collection ? <Link className="button quiet" to={'/collections/' + collection.id + '/edit'}>{o.editCollection}</Link>
             : !archived && <a className="button primary story-create" href="#/new-story" aria-label={t.newStory} title={t.newStory}>
               <Plus aria-hidden="true" /><span className="create-full">{t.newStory}</span><span className="create-compact">{o.shortStory}</span>
             </a>}
       </div>
+      {!archived && !collection && <QuickFilters filter={filter} change={change} />}
       <div className="catalog-toolbar">
         <input ref={searchInput} type="search" aria-label={o.search} placeholder={o.search} value={query} maxLength={160}
           onChange={event => setQuery(event.target.value)} />
@@ -666,7 +713,9 @@ function Reader({ storyId, id, theme }: { storyId: string; id: string; theme: st
 
 export function LibraryView({ library, logout, busy }: { library: Library; logout: () => void; busy: boolean }) {
   const readPath = () => window.location.hash.slice(1) || '/';
-  const [path, setPath] = useState(readPath);
+  const [path, setPath] = useState(() => libraryPath(readPath()));
+  const [adminOpen, setAdminOpen] = useState(() => localStorage.getItem('talera-admin') === 'expanded'
+    || isAdministration(readPath()));
   const dirty = useRef(false);
   const guard = useRef<Guard>(value => { dirty.current = value; }).current;
   const [theme, setTheme] = useTheme();
@@ -677,18 +726,30 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   const drawer = useRef<HTMLDialogElement>(null);
   const navigated = useRef(false);
   useEffect(() => {
+    const mobile = matchMedia('(max-width: 47rem)');
+    const closeOnDesktop = () => { if (!mobile.matches) drawer.current?.close(); };
+    mobile.addEventListener('change', closeOnDesktop);
+    return () => mobile.removeEventListener('change', closeOnDesktop);
+  }, []);
+  useEffect(() => {
+    if (libraryPath(readPath()) === path && readPath() !== path) history.replaceState(history.state, '', '#' + path);
     if (navigated.current) document.querySelector('main')?.focus({ preventScroll: true });
   }, [path]);
   useEffect(() => {
     const change = () => {
-      if (readPath() === path) return;
+      const next = libraryPath(readPath());
+      if (next === path) {
+        if (readPath() !== path) history.replaceState(history.state, '', '#' + path);
+        return;
+      }
       if (dirty.current && !confirm(t.unsaved)) {
         history.replaceState(null, '', '#' + path);
         return;
       }
       dirty.current = false;
       navigated.current = true;
-      setPath(readPath());
+      if (isAdministration(next)) setAdminOpen(true);
+      setPath(next);
       window.scrollTo(0, 0);
     };
     const unload = (event: BeforeUnloadEvent) => {
@@ -725,39 +786,48 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   else if (section === 'taxonomy') view = <TaxonomyView kind={id === 'origin' || id === 'culture' || id === 'group' ? id : 'tag'} />;
   else if (section === 'collections' && (!id || id === 'new' || sub === 'edit'))
     view = <CollectionsView id={sub === 'edit' ? id : undefined} create={id === 'new'} guard={guard} />;
-  else view = <Stories archived={section === 'archive'} favorite={section === 'favorites'}
-    status={section === 'collected' || section === 'planned' || section === 'repertoire' ? section : undefined}
-    collectionId={section === 'collections' ? id : undefined} />;
-  const groups = [
-    { label: t.library, links: [
-      ['/', t.all, BookOpenText, route === '/' || section === 'stories' || section === 'new-story'],
-      ['/favorites', o.favorites, Star, section === 'favorites'],
-      ['/collected', t.statusNames.collected, Layers, section === 'collected'],
-      ['/planned', t.statusNames.planned, Bookmark, section === 'planned'],
-      ['/repertoire', t.statusNames.repertoire, BookOpenCheck, section === 'repertoire'],
-      ['/collections', o.collections, Folder, section === 'collections'],
-      ['/archive', t.archive, Archive, section === 'archive'],
-    ] as const },
-    { label: o.organization, links: [
-      ['/taxonomy/tag', o.tags, Tags, section === 'taxonomy' && (id === 'tag' || id === 'group')],
-      ['/taxonomy/origin', o.origins, Globe, section === 'taxonomy' && id === 'origin'],
-      ['/taxonomy/culture', o.cultures, Users, section === 'taxonomy' && id === 'culture'],
-    ] as const },
-    { label: t.sourcesGroup, links: [
-      ['/books', t.books, LibraryBig, inBooks],
-      ['/sources', t.sources, FileText, !inBooks && (section === 'sources' || section === 'new-source')],
-    ] as const },
-  ];
+  else {
+    const params = new URLSearchParams(query);
+    const status = params.get('status');
+    view = <Stories archived={section === 'archive'} favorite={route === '/' && params.get('favorite') === 'true'}
+      status={route === '/' && (status === 'collected' || status === 'planned' || status === 'repertoire') ? status : undefined}
+      collectionId={section === 'collections' ? id : undefined} />;
+  }
+  const primaryLinks = [
+    ['/', t.library, BookOpenText, route === '/' || section === 'stories' || section === 'new-story'],
+    ['/collections', o.collections, Folder, section === 'collections'],
+    ['/books', t.books, LibraryBig, inBooks],
+    ['/sources', t.sources, FileText, !inBooks && (section === 'sources' || section === 'new-source')],
+  ] as const;
+  const adminLinks = [
+    ['/taxonomy/tag', o.tags, Tags, section === 'taxonomy' && (id === 'tag' || id === 'group')],
+    ['/taxonomy/origin', o.origins, Globe, section === 'taxonomy' && id === 'origin'],
+    ['/taxonomy/culture', o.cultures, Users, section === 'taxonomy' && id === 'culture'],
+    ['/archive', t.archive, Archive, section === 'archive'],
+  ] as const;
   function navigation(mobile = false) {
     const close = () => { if (mobile) drawer.current?.close(); };
+    const adminId = mobile ? 'mobile-admin-links' : 'desktop-admin-links';
+    const renderLink = ([href, label, Icon, active]: (typeof primaryLinks | typeof adminLinks)[number]) =>
+      <a key={href} aria-current={active ? 'page' : undefined} href={'#' + href}
+        aria-label={label} title={label} onClick={close}><Icon aria-hidden="true" /><span>{label}</span></a>;
     return <nav className="sidebar-nav" aria-label={library.name}>
-      {groups.map(group => <div className="nav-group" key={group.label}>
-        <p>{group.label}</p>
-        {group.links.map(([href, label, Icon, active]) => <a key={href} aria-current={active ? 'page' : undefined}
-          href={'#' + href} aria-label={label} title={label} onClick={close}><Icon aria-hidden="true" /><span>{label}</span></a>)}
-      </div>)}
+      <div className="nav-scroll">
+        <div className="nav-group">
+          {primaryLinks.map(renderLink)}
+          <button type="button" className="quiet nav-admin" aria-label={o.administration} title={o.administration}
+            aria-controls={adminId} aria-expanded={adminOpen} data-current={adminLinks.some(link => link[3])}
+            onClick={() => {
+              setAdminOpen(!adminOpen);
+              localStorage.setItem('talera-admin', adminOpen ? 'collapsed' : 'expanded');
+            }}>
+            <SlidersHorizontal aria-hidden="true" /><span>{o.administration}</span>
+            {adminOpen ? <ChevronDown className="nav-chevron" aria-hidden="true" /> : <ChevronRight className="nav-chevron" aria-hidden="true" />}
+          </button>
+          <div id={adminId} className="nav-group nav-admin-links" hidden={!adminOpen}>{adminLinks.map(renderLink)}</div>
+        </div>
+      </div>
       <div className="nav-group nav-bottom">
-        <p>{t.account}</p>
         <a aria-current={section === 'settings' ? 'page' : undefined} href="#/settings" aria-label={t.settings} title={t.settings} onClick={close}>
           <SettingsIcon aria-hidden="true" /><span>{t.settings}</span></a>
         <button className="quiet" disabled={busy} aria-label={strings.logout} title={strings.logout} onClick={() => {
@@ -796,11 +866,11 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
       </div>
       {navigation(true)}
     </dialog>
-    <main className={'library-content' + (['/', '/archive'].includes(route) || ['favorites', 'collected', 'planned', 'repertoire'].includes(section)
+    <main className={'library-content' + (['/', '/archive'].includes(route)
       || (section === 'collections' && id && id !== 'new' && !sub) ? ' catalog-content' : '')} key={path} tabIndex={-1}>
       <div className="workspace-head">
         <h1><UserRound aria-hidden="true" />{library.name}</h1>
-        {!['/', '/archive', '/books', '/sources', '/settings', '/favorites', '/collected', '/planned', '/repertoire', '/collections'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
+        {!['/', '/archive', '/books', '/sources', '/settings', '/collections'].includes(route) && <Link to={back} className="back"><ChevronLeft aria-hidden="true" />{t.back}</Link>}
       </div>
       {view}
     </main>

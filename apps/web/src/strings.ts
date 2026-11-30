@@ -46,7 +46,7 @@ export const libraryText = {
   confirmImage: (name: string) => `„${name}“ endgültig löschen?`,
   words: (count: number) => `${count} Wörter`,
   minutes: (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} Min.`,
-  library: 'Bibliothek', sourcesGroup: 'Quellen', account: 'Benutzerkonto', navigation: 'Navigation',
+  library: 'Bibliothek', sourcesGroup: 'Quellen', navigation: 'Navigation',
   collapse: 'Seitenleiste einklappen', expand: 'Seitenleiste ausklappen', close: 'Schließen',
   view: 'Ansicht', formSections: 'Formularbereiche', general: 'Grundinformationen', classification: 'Einordnung',
   edition: 'Fassung und schriftliche Vorlage', overview: 'Übersicht', moreActions: 'Weitere Aktionen',
@@ -84,7 +84,7 @@ export const libraryText = {
 };
 
 export const organizationText = {
-  favorites: 'Favoriten', collections: 'Meine Sammlungen', organization: 'Organisation',
+  favorites: 'Favoriten', collections: 'Sammlungen', administration: 'Verwaltung', organization: 'Organisation', quickFilters: 'Schnellfilter',
   tags: 'Schlagwörter', groups: 'Schlagwortgruppen',
   origins: 'Herkunft', cultures: 'Kulturkreise', ungrouped: 'Ohne Gruppe', root: 'Oberste Ebene',
   name: 'Name', parent: 'Übergeordnete Region', group: 'Gruppe', add: 'Anlegen',

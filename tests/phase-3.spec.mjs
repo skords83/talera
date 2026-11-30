@@ -109,6 +109,7 @@ test('Tablet und Smartphone öffnen und schließen den Filterdialog per Tastatur
 
 test('Schlagwortverwaltung legt an, benennt um und führt mit einem vorhandenen Schlagwort zusammen', async ({ page }) => {
   await signIn(page);
+  await page.getByRole('navigation').getByRole('button', { name: 'Verwaltung' }).click();
   await page.getByRole('navigation').getByRole('link', { name: 'Schlagwörter', exact: true }).click();
   await catalog(page).getByRole('button', { name: 'Schlagwort anlegen' }).click();
   const add = page.getByRole('dialog', { name: 'Schlagwort anlegen' });
@@ -138,7 +139,7 @@ test('Schlagwortverwaltung legt an, benennt um und führt mit einem vorhandenen 
 
 test('Sammlungen lassen sich zuordnen, automatisch filtern, bearbeiten und löschen', async ({ page }) => {
   await signIn(page);
-  await page.getByRole('navigation').getByRole('link', { name: 'Meine Sammlungen', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Sammlungen', exact: true }).click();
   await link(page, 'Für den nächsten Erzählabend').click();
   await expect(statement(page)).toHaveText('1 Märchen gefunden');
   await link(page, 'Die Laterne am Fjord').click();
@@ -157,7 +158,7 @@ test('Sammlungen lassen sich zuordnen, automatisch filtern, bearbeiten und lösc
   await expect(catalog(page).getByRole('heading', { name: 'Sammlung bearbeiten' })).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Löschen', exact: true }).click();
-  await expect(catalog(page).getByRole('heading', { name: 'Meine Sammlungen' })).toBeVisible();
+  await expect(catalog(page).getByRole('heading', { name: 'Sammlungen' })).toBeVisible();
   await expect(link(page, 'Persönlicher Testlesestapel')).toHaveCount(0);
   await link(page, dynamic.name).click();
   await expect(link(page, 'Die Laterne am Fjord')).toBeVisible();
