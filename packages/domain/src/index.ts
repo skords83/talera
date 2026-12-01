@@ -11,3 +11,4 @@ export type Actor = Readonly<{ userId: string }>;
 export * from './library.js';
 export * from './inbox.js';
 export * from './organization.js';
+export * from './integrations.js';

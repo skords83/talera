@@ -10,7 +10,7 @@ import '@fontsource/lora/latin-400.css';
 import '@fontsource/lora/latin-400-italic.css';
 import './style.css';
 import { LibraryView } from './library-view.js';
-import { strings as t } from './strings.js';
+import { integrationText, strings as t } from './strings.js';
 
 type View = { mode: 'loading' | 'login' | 'unavailable' } | { mode: 'library'; library: Library };
 
@@ -93,6 +93,7 @@ function App() {
         </>}
         {view.mode === 'login' && <>
           <h1>{t.title}</h1>
+          {window.location.hash.startsWith('#/authorize?') && <p>{integrationText.consentLogin}</p>}
           <form onSubmit={signIn} aria-busy={busy}>
             <label>{t.login}<input name="login" autoComplete="username" required maxLength={64} /></label>
             <label>{t.password}<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>

@@ -13,6 +13,17 @@ export class OrganizationService {
     return this.rows<Term>(`SELECT ${termColumns} FROM taxonomy WHERE library_id=$1 ORDER BY lower(name),id`);
   }
 
+  termPage(offset: number, kind?: Term['kind'], q?: string, parentId?: string) {
+    return this.rows<Term>(`SELECT ${termColumns} FROM taxonomy WHERE library_id=$1
+      AND ($3::text IS NULL OR kind=$3) AND ($4::text IS NULL OR strpos(search_text,search_key($4))>0)
+      AND ($5::uuid IS NULL OR parent_id=$5) ORDER BY lower(name),id LIMIT 21 OFFSET $2`, offset, kind, q, parentId);
+  }
+
+  collectionPage(offset: number) {
+    return this.rows<Collection>(`SELECT ${collectionColumns} FROM collections WHERE library_id=$1
+      ORDER BY lower(name),id LIMIT 21 OFFSET $2`, offset);
+  }
+
   async term(id: string) {
     return required((await this.rows<Term>(`SELECT ${termColumns} FROM taxonomy WHERE library_id=$1 AND id=$2`, id))[0]);
   }
@@ -236,6 +247,18 @@ export function catalogQuery(filter: CatalogFilter, selected: Collection | undef
       conditions.push(`s.id IN (SELECT story_id FROM ${name})`);
       return name;
     });
+    for (const word of searchTerms(input.titleQuery ?? '')) {
+      const match = parameter(word);
+      conditions.push(`(EXISTS (SELECT 1 FROM unnest(array_append(s.aliases,s.title)) title
+        WHERE strpos(search_key(title),search_key(${match}))>0)
+        OR EXISTS (SELECT 1 FROM versions f WHERE f.library_id=$1 AND f.story_id=s.id
+          AND strpos(search_key(f.title),search_key(${match}))>0))`);
+    }
+    const textWords = searchTerms(input.textQuery ?? '');
+    if (textWords.length) {
+      const matches = textWords.map(word => `strpos(search_key(f.plain_text),search_key(${parameter(word)}))>0`);
+      conditions.push(`EXISTS (SELECT 1 FROM versions f WHERE f.library_id=$1 AND f.story_id=s.id AND ${matches.join(' AND ')})`);
+    }
     if (input.statuses.length) conditions.push(`s.status=ANY(${parameter(input.statuses)}::text[])`);
     if (input.favorite) conditions.push('s.favorite');
     if (input.origins.length) conditions.push(`EXISTS (SELECT 1 FROM ${links('origin', ' l')} JOIN ${origins(input.origins)} o ON o.id=l.term_id)`);

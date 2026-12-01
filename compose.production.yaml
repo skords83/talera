@@ -32,6 +32,9 @@ services:
       DATABASE_URL: postgresql://talera:${TALERA_DB_PASSWORD:?Set TALERA_DB_PASSWORD}@db:5432/talera
       BIND_HOST: 0.0.0.0
       APP_ORIGIN: https://${TALERA_DOMAIN:-talera.skords.de}
+      MCP_FILE_ORIGINS: "${MCP_FILE_ORIGINS:-}"
+      MCP_ENABLED: "${MCP_ENABLED:-false}"
+      MCP_REDIRECT_URIS: "${MCP_REDIRECT_URIS:-}"
       TRUSTED_PROXY_IP: ${TRAEFIK_PROXY_IP:?Set TRAEFIK_PROXY_IP to Traefik's address on the external network}
     networks:
       - database

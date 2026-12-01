@@ -10,8 +10,12 @@ export const termInput = z.strictObject({
 export type TermInput = z.infer<typeof termInput>;
 export type Term = Omit<TermInput, 'revision'> & { id: string; revision: number; standardKey: string | null; unclassified: boolean };
 
+const searchQuery = z.string().trim().max(160).refine(value => !value.includes('\0'));
+
 export const catalogFilter = z.strictObject({
-  q: z.string().trim().max(160).refine(value => !value.includes('\0')).default(''),
+  q: searchQuery.default(''),
+  titleQuery: searchQuery.optional(),
+  textQuery: searchQuery.optional(),
   statuses: z.array(z.enum(['collected', 'planned', 'repertoire'])).max(3).default([]),
   favorite: z.boolean().default(false),
   origins: organizationIds.default([]),

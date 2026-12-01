@@ -9,9 +9,11 @@ import { credentials } from '@talera/domain';
 import { endSession, hashPassword, sessionActor, sessionCookie, sessionToken, startSession } from './auth.js';
 import { LibraryError } from './library.js';
 import { libraryRoutes } from './library-routes.js';
+import type { McpConfig } from './mcp-auth.js';
+import { mountMcp } from './mcp.js';
 import { readLibrary } from './database.js';
 
-export async function createApp(pool: Pool, publicOrigin: string, logger = false, trustedProxyIp?: string) {
+export async function createApp(pool: Pool, publicOrigin: string, logger = false, trustedProxyIp?: string, mcp: McpConfig = { enabled: false }) {
   const url = new URL(publicOrigin);
   const secure = url.protocol === 'https:';
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
@@ -26,6 +28,9 @@ export async function createApp(pool: Pool, publicOrigin: string, logger = false
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof LibraryError) return reply.code(error.statusCode).send({ code: error.code });
+    if (error instanceof Error && 'code' in error && error.code === 'FST_ERR_HANDLER_TIMEOUT') {
+      return reply.code(503).send({ code: 'TEMPORARY_ERROR' });
+    }
     const candidate = error instanceof Error && 'statusCode' in error ? error.statusCode : undefined;
     const status = typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500;
     if (status === 500) request.log.error({ requestId: request.id }, 'Interner Fehler');
@@ -86,6 +91,8 @@ export async function createApp(pool: Pool, publicOrigin: string, logger = false
   });
 
   await app.register(instance => libraryRoutes(instance, pool, secure), { prefix: '/api/v1' });
+
+  mountMcp(app, pool, publicOrigin, mcp);
 
   await app.register(staticFiles, {
     root: fileURLToPath(new URL('../../web/public-build/', import.meta.url)),

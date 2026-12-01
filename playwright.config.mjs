@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
+import { fixtureRedirect } from './tests/mcp-fixtures.mjs';
 import { testDatabaseUrl } from './tests/fixtures.mjs';
 
 const port = process.env.TALERA_TEST_PORT ?? '8080';
@@ -15,6 +16,6 @@ export default defineConfig({
   webServer: {
     command: 'npm start',
     url: baseURL + '/api/v1/health',
-    env: { DATABASE_URL: testDatabaseUrl(), PORT: port, APP_ORIGIN: baseURL },
+    env: { DATABASE_URL: testDatabaseUrl(), PORT: port, APP_ORIGIN: baseURL, MCP_ENABLED: 'true', MCP_REDIRECT_URIS: fixtureRedirect },
   },
 });

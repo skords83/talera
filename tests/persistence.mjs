@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { authorize, fixtureRedirect, rpc } from './mcp-fixtures.mjs';
 import { fixturePng, owner, samplePdf } from './fixtures.mjs';
 
 const project = 'talera-persistence-' + randomBytes(5).toString('hex');
@@ -19,6 +20,9 @@ const env = {
   TALERA_BIND: '127.0.0.1',
   TALERA_PORT: String(port),
   APP_ORIGIN: origin,
+  MCP_ENABLED: 'true',
+  MCP_REDIRECT_URIS: fixtureRedirect,
+  MCP_FILE_ORIGINS: '',
 };
 let cookie;
 const composeArgs = ['compose', '-p', project, '-f', 'compose.yaml'];
@@ -52,6 +56,16 @@ async function api(method, path, status, data, extraHeaders = {}) {
   const response = await fetch(origin + '/api/v1' + path, { method, headers, body });
   assert.equal(response.status, status, method + ' ' + path);
   return response;
+}
+
+async function tool(name, args, token) {
+  const response = await rpc(origin, 'tools/call', { name, arguments: args }, token);
+  assert.equal(response.status, 200);
+  const body = await response.text();
+  const result = JSON.parse(response.headers.get('content-type').includes('text/event-stream')
+    ? body.split('\n').find(line => line.startsWith('data: ')).slice(6) : body).result.structuredContent;
+  assert.equal(result.ok, true, result.code);
+  return result.data;
 }
 
 try {
@@ -89,6 +103,19 @@ try {
   const publishRequest = { mode: 'story', revision: ordered.revision };
   const receipt = await (await api('POST', importedPath + '/publish', 200, publishRequest)).json();
 
+  const grant = await authorize(origin, cookie);
+  const mcpId = randomUUID();
+  await tool('create_inbox_entry', { id: mcpId, draft: { title: 'Fixture MCP Persistenz', content: 'Ein fiktiver Text.' } }, grant.access_token);
+  const authorization = 'Bearer ' + grant.access_token;
+  const mcpUpload = await fetch(origin + '/mcp/inbox/' + mcpId + '/attachments', {
+    method: 'POST', headers: { authorization, 'Content-Type': 'application/octet-stream',
+      'X-Inbox-Revision': '1', 'X-File-Name': 'fixture-mcp.pdf' }, body: samplePdf(),
+  });
+  assert.equal(mcpUpload.status, 201);
+  const { attachment: mcpFile, revision: mcpRevision } = await mcpUpload.json();
+  const target = { inboxId: mcpId, confirmed: true, target: { mode: 'story', revision: mcpRevision } };
+  const mcpReceipt = await tool('promote_inbox_entry', target, grant.access_token);
+
   compose(['down']);
   compose(['up', '-d']);
   await ready();
@@ -109,6 +136,14 @@ try {
   assert.deepEqual(Buffer.from(await (await api('GET', '/attachments/' + importedPdf.id + '?download=1', 200)).arrayBuffer()), samplePdf());
   assert.deepEqual(Buffer.from(await (await api('GET', '/attachments/' + importedImage.id + '?download=1', 200)).arrayBuffer()), fixturePng);
   console.log('Container-Neuerstellung: aktiver Entwurf, Übernahmebeleg, PDF und Seitenreihenfolge erhalten.');
+
+  assert.deepEqual(await tool('promote_inbox_entry', target, grant.access_token), mcpReceipt);
+  const remoteOriginal = await fetch(origin + '/mcp/attachments/' + mcpFile.id, { headers: { authorization } });
+  assert.equal(remoteOriginal.status, 200);
+  assert.deepEqual(Buffer.from(await remoteOriginal.arrayBuffer()), samplePdf());
+  const integrations = await (await api('GET', '/integrations', 200)).json();
+  assert.equal(integrations.connections[0].name, 'Fiktiver MCP-Client');
+  console.log('Container-Neuerstellung: OAuth-Verbindung, MCP-Übernahmebeleg und Original erhalten.');
 
   const db = ['exec', '-T', 'db'];
   const dump = compose([...db, 'pg_dump', '-U', 'postgres', '-Fc', 'talera'], undefined, true);
@@ -132,13 +167,23 @@ try {
     '-c', `SELECT i.id,a.id,a.page_position,encode(a.original,'hex'),encode(sha256(a.original),'hex')=a.sha256
       FROM inbox_items i JOIN attachments a ON a.library_id=i.library_id AND
         (a.inbox_id=i.id OR a.version_id=(i.receipt->>'versionId')::uuid)
-      ORDER BY i.draft IS NULL, a.page_position`], undefined, true).toString().trim();
+      ORDER BY i.origin, i.draft IS NULL, a.page_position`], undefined, true).toString().trim();
   assert.deepEqual(restoredInbox.split('\n'), [
     [activeInbox, activeFile.id, 0, fixturePng.toString('hex'), 't'].join('|'),
     [publishedInbox, importedPdf.id, 0, samplePdf().toString('hex'), 't'].join('|'),
     [publishedInbox, importedImage.id, 1, fixturePng.toString('hex'), 't'].join('|'),
+    [mcpId, mcpFile.id, 0, samplePdf().toString('hex'), 't'].join('|'),
   ]);
   console.log('Wiederherstellung: aktive und übernommene Anhänge, Prüfsummen und Seitenpositionen stimmen überein.');
+
+  const restoredGrant = compose([...db, 'psql', '-U', 'postgres', '-d', 'talera_restore_test', '-At', '-v', 'ON_ERROR_STOP=1',
+    '-c', `SELECT name,has_scope,has_activity,is_hashed FROM (
+      SELECT c.name, 'inbox:promote'=ANY(g.scopes) AS has_scope, g.last_used_at IS NOT NULL AS has_activity,
+        octet_length(g.access_hash)=32 AND octet_length(g.refresh_hash)=32 AS is_hashed
+      FROM mcp_grants g JOIN mcp_clients c ON c.id=g.client_id
+    ) restored`], undefined, true);
+  assert.equal(restoredGrant.toString().trim(), 'Fiktiver MCP-Client|t|t|t');
+  console.log('Wiederherstellung: OAuth-Metadaten und Token-Hashes erhalten.');
 
 } finally {
   // This project and its volume were generated exclusively for this test.

@@ -559,3 +559,16 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 @media (min-width: 62.01rem) {
   .inbox-entry-tools > button { display: none; }
 }
+
+.integrations-panel { margin-block-start: 1rem; overflow-wrap: anywhere; }
+.integrations-panel :is(h3, h4, h5, p, dl) { margin: 0; }
+.integrations-panel h5 { font: 500 1.15rem Lora, serif; }
+.integration-client { display: grid; gap: .6rem; padding: 1rem; border: 1px solid var(--border); border-radius: .55rem; }
+.integration-client button { justify-self: start; }
+.integration-client ul { margin-block: 0; }
+.integration-client dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; }
+.integration-client dd { margin: 0; }
+.integration-check { display: flex; align-items: center; gap: .65rem; min-height: 44px; }
+.integration-check input { width: auto; margin: 0; accent-color: var(--accent); }
+.integrations-panel dialog p { margin-block: .75rem; }
+.integrations-panel summary { cursor: pointer; }

@@ -63,3 +63,7 @@ Bei manuellen Sammlungen bestimmt die Zuordnungstabelle die Mitgliedschaft. Bei 
 Entwürfe speichern validierte strukturierte Felder in `draft`. Vorhandene Einordnungen und Quellen werden als IDs referenziert. Eine vorläufige Quellenangabe kann daneben als Freitext stehen. Gelöschte Stammdaten bleiben bis zur bewussten Korrektur als fehlende Auswahl erkennbar. Bei Übernahme müssen referenzierte Quellen und Einordnungen in derselben Bibliothek existieren.
 
 Die Übernahme ändert pro Anhang nur den Eigentümerverweis. Dateikennung, Prüfsumme, Inhalt und `page_position` bleiben erhalten. Der Entwurf wird nach erfolgreicher Übernahme geleert und durch einen Beleg mit Ziel-IDs, Zeitpunkt und Hash der Übernahmeanfrage ersetzt. Beim Löschen eines aktiven Entwurfs entfallen Entwurfsdaten und Anhänge. Die Importkennung und der ursprüngliche Anfragehash bleiben für Wiederholungen erhalten.
+
+## Implementierung in Phase 5
+
+`006-mcp.sql` ergänzt `mcp_clients`, `mcp_grants` und `mcp_spent_refresh` additiv. Registrierte Clients speichern die exakte Rückleitungsadresse und optional einen Geheimnishash. Grants binden Talera-Konto, Client, Ressource und Scopes. Authorization Code, Access- und Refresh-Token werden ausschließlich gehasht gespeichert. Hashes bereits verwendeter Refresh-Tokens erkennen Wiederverwendung und werden kaskadierend mit der Verbindung entfernt. Das bestehende Posteingangsschema kennzeichnet MCP-Entwürfe mit `origin=mcp`. Übernahmen nutzen die unveränderten Phase-4-Belege.

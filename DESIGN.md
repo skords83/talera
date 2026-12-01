@@ -66,3 +66,7 @@ Schnellfilter stehen direkt unter dem Bibliothekstitel. Sie zeigen jeden ausgew�
 Ein Lucide-Posteingangssymbol ergänzt die kompakte Navigation. Eine kleine Zählmarke erscheint nur bei aktiven Entwürfen und ist auch in der Symbolansicht verfügbar. Die Liste fasst Titel, Textstatus, Anhänge und Quelle zusammen. Einträge verwenden dieselben Formularelemente, Schriften und Farben wie die Bibliothek. Auf breiten Bildschirmen bleiben die Originalseiten neben dem Editor erreichbar. Bei schmaleren Größen führt eine Schaltfläche direkt zum Anhangsbereich.
 
 Seiten lassen sich per beschrifteten Pfeiltasten ordnen und in einem Vorschau-Dialog öffnen. PDFs erscheinen als Download in derselben Reihenfolge. Die Dateiauswahl erlaubt mehrere Dateien. Bei Touch-Eingabe erscheint zusätzlich ein Kamerafeld. Der native Übernahmedialog enthält mögliche Treffer mit Links auf die Fassungen sowie die beiden Übernahmewege. [Abnahmebilder und Prüfumfang](docs/phase-4.md)
+
+## Umsetzung in Phase 5
+
+Der Bereich **Integrationen** steht innerhalb der vorhandenen Einstellungen. Er zeigt Status, den kopierbaren Endpunkt, Client-Freigaben und ihre letzte Werkzeugnutzung. Ein nativer Dialog bestätigt den Widerruf. Die Autorisierungsansicht nutzt Talera-Schriften, Oberflächenfarben und Tastaturfokus. Eigene Checkboxen geben angeforderte Rechte einzeln frei. Leserechte sind vorausgewählt, Schreibrechte erfordern eine Auswahl. [Abnahmebilder](docs/phase-5.md#abnahmebilder)

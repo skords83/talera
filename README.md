@@ -9,6 +9,8 @@ Die Bibliothek bietet Schnellfilter für Status und Favoriten, eine serverseitig
 
 Im Posteingang lassen sich Textfragmente, Fotos, Scans und PDFs als unvollständige Entwürfe sammeln. Nach der Prüfung können sie als neues Märchen oder zusätzliche Fassung übernommen werden.
 
+Externe KI-Assistenten können bei aktivierter MCP-Schnittstelle mit freigegebenen Rechten suchen, Entwürfe aufnehmen und sie nach ausdrücklicher Anweisung übernehmen. [Talera mit ChatGPT verbinden](docs/chatgpt.md)
+
 ## Lokaler Start
 
 Voraussetzungen sind Docker mit Compose v2 und Bash. Kopiere `.env.example` nach `.env` und setze zwei verschiedene zufällige Datenbankpasswörter aus URL-sicheren Zeichen. Starte Talera mit `docker compose up -d --build`.
@@ -37,6 +39,8 @@ npm ci
 npm run lint
 npm run build
 npm test
+# Nur die MCP-Tests bei Änderungen an der Integration
+npm run test:mcp
 npx playwright install chromium
 npm run test:browser
 ```
@@ -49,7 +53,7 @@ Setze `TEST_DATABASE_URL` vor den Testbefehlen auf die Verbindungs-URL der Testd
 
 Scans, Fotos und Buchcover sind als JPEG, PNG oder WebP bis 8 MiB und 24 Millionen Pixel pro Bild möglich. Im Posteingang sind zusätzlich PDF-Dateien bis 8 MiB möglich. PDFs bleiben nach der Übernahme als Originaldownload verfügbar. Die Anwendung speichert je Bibliothek bis zu 512 MiB Originale und Vorschauen und je Fassung oder Posteingangseintrag höchstens 50 Anhänge. Der Download liefert das unveränderte Original. Aufnahme und Löschung der Datei sind Teil der Datenbanktransaktion.
 
-Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicherung mit den lokalen Compose-Diensten kann der Betreiber `docker compose exec -T db pg_dump -U postgres -Fc talera > talera.dump` nutzen. Der Dump enthält private Bibliotheksdaten und Konten. Unter kontrollierten Bedingungen lässt er sich mit `pg_restore --exit-on-error` in eine vorbereitete, leere Datenbank mit passender Rolle wiederherstellen. Vor produktiver Nutzung bleibt der vollständige Betriebs- und Restore-Nachweis gemäß Phase 6 erforderlich.
+Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicherung mit den lokalen Compose-Diensten kann der Betreiber `docker compose exec -T db pg_dump -U postgres -Fc talera > talera.dump` nutzen. Der Dump enthält private Bibliotheksdaten und Konten. Unter kontrollierten Bedingungen lässt er sich mit `pg_restore --exit-on-error` in eine vorbereitete, leere Datenbank mit passender Rolle wiederherstellen. Vor produktiver Nutzung bleibt der vollständige Betriebs- und Restore-Nachweis gemäß der Release-Phase erforderlich.
 
 ## Dokumentation
 - [Anforderungen](SPECIFICATION.md)
@@ -67,6 +71,7 @@ Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicheru
 - [Phase 3.1 und responsive Abnahme](docs/phase-3.1.md)
 - [Phase 3.2 und Abnahmebilder](docs/phase-3.2.md)
 - [Phase 4 und Abnahmebilder](docs/phase-4.md)
+- [Phase 5 und Abnahmebilder](docs/phase-5.md)
 
 ## Entscheidungen
 Fachlicher Umfang und Designrichtung wurden gemeinsam abgestimmt. Konkrete Implementierungsdetails in diesen Dateien sind Vorschläge, insbesondere Authentifizierung, Datenbankschema, API-Verträge und Offline-Strategie. Vor Implementierung auf Kompatibilität prüfen. Keine externe KI-API als Voraussetzung.

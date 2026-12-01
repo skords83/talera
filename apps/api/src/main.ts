@@ -6,7 +6,11 @@ pool.on('error', () => process.stderr.write('Inaktive Datenbankverbindung unterb
 
 try {
   await migrate(pool);
-  const app = await createApp(pool, process.env.APP_ORIGIN ?? 'http://localhost:8080', true, process.env.TRUSTED_PROXY_IP);
+  const app = await createApp(pool, process.env.APP_ORIGIN ?? 'http://localhost:8080', true, process.env.TRUSTED_PROXY_IP, {
+    enabled: process.env.MCP_ENABLED === 'true',
+    redirects: process.env.MCP_REDIRECT_URIS?.split(',').map(value => value.trim()).filter(Boolean),
+    fileOrigins: process.env.MCP_FILE_ORIGINS?.split(',').map(value => value.trim()).filter(Boolean),
+  });
   await app.listen({ host: process.env.BIND_HOST ?? '127.0.0.1', port: Number(process.env.PORT ?? 8080) });
   const stop = async () => {
     await app.close();

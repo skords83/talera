@@ -40,8 +40,9 @@ const sourceSummary = `s.id, s.type, s.title, s.author, s.editor, s.collector, s
     JOIN versions v ON v.library_id=r.library_id AND v.id=r.version_id
     WHERE r.library_id=s.library_id AND r.source_id=s.id) AS "storyCount"`;
 
-export function withLibrary<T>(pool: Pool, actor: Actor, write: boolean, run: (library: LibraryService) => Promise<T>) {
+export function withLibrary<T>(pool: Pool, actor: Actor, write: boolean, run: (library: LibraryService) => Promise<T>, bounded = false) {
   return transaction(pool, async db => {
+    if (bounded) await db.query("SET LOCAL statement_timeout = '10s'");
     if (!write) await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const membership = await db.query<{ library_id: string }>(
       'SELECT library_id FROM memberships WHERE user_id = $1' + (write ? ' FOR SHARE' : ''), [actor.userId],
@@ -105,9 +106,9 @@ export class LibraryService {
     return Object.fromEntries(collections.map(collection => [collection.id, totals.get(collection.id) ?? 0]));
   }
 
-  async catalog(archived: boolean, offset: number, input: CatalogFilter | undefined, collectionId?: string) {
+  async catalog(archived: boolean, offset: number, input: CatalogFilter | undefined, collectionId?: string, pageSize = 50) {
     const selected = collectionId ? await this.organization.collection(collectionId) : undefined;
-    const query = await this.catalogCriteria(input, selected);
+    const query = await this.catalogCriteria(input, selected, 4);
     const order = `sort_value ${query.direction} NULLS LAST, id`;
     const [page] = await this.rows<{ items: StorySummary[]; total: number }>(`
       WITH RECURSIVE ${[...query.ctes, `matched AS MATERIALIZED (
@@ -118,10 +119,10 @@ export class LibraryService {
       SELECT (SELECT count(*)::int FROM matched) AS total, coalesce((
         SELECT jsonb_agg(to_jsonb(details)-'sort_value' ORDER BY ${order}) FROM (
           SELECT ${storySummary}, ${query.matchingVersions} AS "matchingVersions", m.sort_value
-          FROM (SELECT id,sort_value FROM matched ORDER BY ${order} LIMIT 50 OFFSET $3) m
+          FROM (SELECT id,sort_value FROM matched ORDER BY ${order} LIMIT $4 OFFSET $3) m
           JOIN stories s ON s.library_id=$1 AND s.id=m.id ${storyJoins}
         ) details
-      ),'[]'::jsonb) AS items`, archived, offset, ...query.values);
+      ),'[]'::jsonb) AS items`, archived, offset, pageSize, ...query.values);
     return { ...page, nextOffset: offset + page.items.length < page.total ? offset + page.items.length : null };
   }
 
@@ -267,6 +268,22 @@ export class LibraryService {
       AND ($3::boolean IS NULL OR (s.type = 'book') = $3) ORDER BY lower(s.title), s.id LIMIT 51 OFFSET $2`, offset, books);
   }
 
+  searchSources(offset: number, q: string, type?: Source['type']) {
+    return this.rows<Source>(`SELECT ${sourceSummary} FROM sources s WHERE s.library_id=$1
+      AND ($3='' OR strpos(s.search_text,search_key($3))>0)
+      AND ($4::text IS NULL OR s.type=$4) ORDER BY lower(s.title),s.id LIMIT 21 OFFSET $2`, offset, q, type);
+  }
+
+  async sourceReferences(id: string, offset: number) {
+    const [source] = await this.rows<Source>(`SELECT ${sourceSummary} FROM sources s WHERE s.library_id=$1 AND s.id=$2`, id);
+    const references = await this.rows<{ storyId: string; versionId: string; title: string; versionTitle: string; pages: string }>(`
+      SELECT s.id AS "storyId", v.id AS "versionId", s.title, v.title AS "versionTitle", r.pages FROM version_sources r
+      JOIN versions v ON v.library_id=r.library_id AND v.id=r.version_id
+      JOIN stories s ON s.library_id=v.library_id AND s.id=v.story_id
+      WHERE r.library_id=$1 AND r.source_id=$2 ORDER BY s.title,s.id,v.id LIMIT 21 OFFSET $3`, id, offset);
+    return { source: required(source), references };
+  }
+
   async source(id: string): Promise<SourceDetail> {
     const [source] = await this.rows<Source>(`SELECT ${sourceSummary} FROM sources s WHERE s.library_id=$1 AND s.id=$2`, id);
     return { ...required(source), stories: await this.rows<SourceDetail['stories'][number]>(`
@@ -309,6 +326,15 @@ export class LibraryService {
     await this.rows(`INSERT INTO library_reading_preferences VALUES ($1,$2)
       ON CONFLICT (library_id) DO UPDATE SET reading_speed=excluded.reading_speed`, speed);
     return { speed };
+  }
+
+  async addInboxOriginal(inboxId: string, revision: number, file: FileUpload) {
+    const item = await this.inbox.get(inboxId);
+    const [existing] = await this.rows<Attachment>(`SELECT ${attachmentFields} FROM attachments
+      WHERE library_id=$1 AND inbox_id=$2 AND sha256=$3 ORDER BY page_position,id LIMIT 1`, inboxId, file.sha256);
+    if (existing) return { attachment: { ...existing, sha256: file.sha256 }, revision: item.revision, reused: true };
+    const attachment = await this.upload({ inboxId, revision }, file);
+    return { attachment: { ...attachment, sha256: file.sha256 }, revision: revision + 1, reused: false };
   }
 
   async upload(owner: { storyId: string; versionId: string } | { sourceId: string } | { inboxId: string; revision: number }, file: FileUpload) {

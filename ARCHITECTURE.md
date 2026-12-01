@@ -1,6 +1,6 @@
 # Architektur (Implementierungsvorschlag)
 
-Monorepo mit TypeScript: `apps/web` React/Vite, `apps/api` Fastify, `packages/domain` gemeinsame Typen/Validierung, `packages/mcp` offizielles MCP SDK, `packages/ui` optional. PostgreSQL, Tiptap, Docker Compose, Traefik. Versionen bei Projektstart prüfen und locken.
+Das TypeScript-Monorepo enthält React und Vite in `apps/web`, Fastify und das offizielle MCP-SDK in `apps/api` sowie gemeinsame Typen und Validierung in `packages/domain`. Die Anwendung nutzt PostgreSQL, Tiptap, Docker Compose und Traefik. Abhängigkeiten sind im Lockfile festgelegt.
 
 ## Schnittstellen
 REST `/api/v1` für stories, versions, sources, tags, tag-groups, origins, cultures, collections, inbox, attachments, offline-manifests. Listen mit Pagination, Filter-JSON und stabiler Sortierung; Schema-Validierung, konsistente Fehlercodes, Transaktionen. Optimistische Versionsprüfung bei Änderungen (409 bei Konflikt). MCP nutzt dieselben Domain-Services, niemals direkten DB-Zugriff unter Umgehung der Berechtigungen.
@@ -44,3 +44,7 @@ Die Fachlogik liegt im `InboxService` unter `withLibrary`. Die Bibliothekssperre
 Die Duplikatprüfung betrachtet Haupttitel, Alternativtitel und Fassungsnamen. Sie vergleicht normalisierte Titel einschließlich Trigramm-Ähnlichkeit, normalisierten Klartext sowie Quellen-IDs und Quellenangaben. Die besten 25 Fassungen erscheinen als Hinweise. Die Abfrage prüft aktive und archivierte Märchen innerhalb der Bibliothek. Eine vorhandene Fassung bleibt bei der Übernahme unverändert. Die neue Fassung kann eigene Einordnung, Quellen und Kurzbeschreibung tragen.
 
 Die Oberfläche nutzt denselben Autosave-Hook und dieselben Editor-, Einordnungs-, Quellen- und Anhangskomponenten wie die direkte Bibliotheksbearbeitung. Der Übernahmedialog führt durch Duplikatprüfung, Zielwahl und Status. Eine Beschreibung des Ablaufs und die lokale Abnahme stehen in der [Phase-4-Dokumentation](docs/phase-4.md).
+
+## Remote-MCP in Phase 5
+
+Fastify mountet den offiziellen TypeScript-MCP-Server optional unter `/mcp`. Beide unterstützten Protokollversionen verwenden dieselbe Werkzeugregistrierung. Der HTTP-Adapter überprüft Host, Origin und die gebundenen OAuth-Bearer-Tokens. Die Werkzeuggrenze prüft Scopes und delegiert an `withLibrary` mit denselben Bibliotheks-, Organisations- und Posteingangsdiensten wie REST. Gezielte Patch-Schemas verwenden gemeinsame Feldvalidierung und erhalten ausgelassene Werte. Die OAuth-Freigabe verwendet die Talera-Browsersitzung für die Benutzeridentifikation. Private Binärdateien verwenden die gemeinsame Anhangsvalidierung. [Protokoll, Scopes und Betrieb](MCP.md)

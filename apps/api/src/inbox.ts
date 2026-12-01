@@ -38,7 +38,7 @@ export class InboxService {
     return row;
   }
 
-  list(offset: number) {
+  list(offset: number, limit = 51) {
     return this.library.rows<InboxSummary>(`SELECT id, draft->>'title' AS title, origin,
       created_at AS "createdAt", updated_at AS "updatedAt", draft->>'sourceNote' AS "sourceNote",
       draft->>'pages' AS pages,
@@ -50,7 +50,7 @@ export class InboxService {
         JOIN sources s ON s.library_id=i.library_id AND s.id=(r.value->>'sourceId')::uuid
         ORDER BY r.position) AS "sourceTitles"
       FROM inbox_items i WHERE library_id=$1 AND user_id=$2 AND draft IS NOT NULL
-      ORDER BY updated_at DESC, id LIMIT 51 OFFSET $3`, this.userId, offset);
+      ORDER BY updated_at DESC, id LIMIT $4 OFFSET $3`, this.userId, offset, limit);
   }
 
   async get(id: string): Promise<InboxItem> {
@@ -73,6 +73,16 @@ export class InboxService {
       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`, this.userId, id, origin, draft, requestHash);
     if (!inserted.length) throw new LibraryError(409, 'IMPORT_KEY_CONFLICT');
     return { id };
+  }
+
+  async importStatus(id: string) {
+    const [row] = await this.library.rows<{ revision: number | null; receipt: RecordedReceipt | null }>(`
+      SELECT CASE WHEN draft IS NOT NULL THEN revision END AS revision, receipt FROM inbox_items
+      WHERE library_id=$1 AND user_id=$2 AND id=$3`, this.userId, id);
+    const item = required(row);
+    if (!item.receipt) return { revision: item.revision, publication: null };
+    const { storyId, versionId, publishedAt } = item.receipt;
+    return { revision: null, publication: { storyId, versionId, publishedAt } };
   }
 
   async update(id: string, revision: number, draft: InboxDraft) {
@@ -116,7 +126,10 @@ export class InboxService {
   }
 
   async duplicates(id: string) {
-    const { draft } = await this.get(id);
+    return this.matchDraft((await this.get(id)).draft);
+  }
+
+  matchDraft(draft: InboxDraft) {
     return this.library.rows<InboxMatch>(`WITH input AS (
       SELECT search_key($2) AS title, organization_key($3) AS body, organization_key($4) AS note
     ), matched AS (

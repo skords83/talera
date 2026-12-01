@@ -15,6 +15,7 @@ import { Archive, BookOpen, Clock3, Layers, BookOpenText, LibraryBig, ChevronDow
 import { InboxView } from './inbox-view.js';
 import { useAutosave } from './autosave.js';
 import { Material } from './material.js';
+import { IntegrationConsent, IntegrationSettings } from './integrations.js';
 
 const storyPath = (id: string) => '/stories/' + id;
 const versionPath = (storyId: string, id: string) => storyPath(storyId) + '/versions/' + id;
@@ -638,6 +639,7 @@ function Settings({ theme, change, onSpeed }: { theme: string; change: (value: s
       <button disabled={action.busy}>{t.save}</button>
     </form>}</Remote>
     {action.error}</div>
+    <IntegrationSettings />
   </>;
 }
 
@@ -760,6 +762,7 @@ export function LibraryView({ library, logout, busy }: { library: Library; logou
   else if (section === 'inbox') view = <InboxView id={id || undefined} speed={speed} guard={guard} countChanged={refreshInbox} />;
   else if (section === 'new-story') view = <StoryForm guard={guard} speed={speed} />;
   else if (section === 'new-book' || section === 'new-source') view = <SourceForm book={section === 'new-book'} guard={guard} />;
+  else if (section === 'authorize') view = <IntegrationConsent key={query} query={query ?? ''} />;
   else if (section === 'settings') view = <Settings theme={theme} change={setTheme} onSpeed={setChosenSpeed} />;
   else if (section === 'books' || section === 'sources') view = <Sources books={section === 'books'} />;
   else if (section === 'taxonomy') view = <TaxonomyView kind={id === 'origin' || id === 'culture' || id === 'group' ? id : 'tag'} />;

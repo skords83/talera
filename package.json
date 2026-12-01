@@ -12,9 +12,11 @@
     "owner": "node apps/api/dist/owner.js",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "playwright test",
-    "test:persistence": "node tests/persistence.mjs"
+    "test:persistence": "node tests/persistence.mjs",
+    "test:mcp": "node --test tests/mcp.test.mjs"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.4",
     "eslint": "10.16.0",

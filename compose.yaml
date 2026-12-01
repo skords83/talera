@@ -25,6 +25,9 @@ services:
       DATABASE_URL: postgresql://talera:${TALERA_DB_PASSWORD:?Set TALERA_DB_PASSWORD in .env}@db:5432/talera
       BIND_HOST: 0.0.0.0
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      MCP_FILE_ORIGINS: "${MCP_FILE_ORIGINS:-}"
+      MCP_ENABLED: "${MCP_ENABLED:-false}"
+      MCP_REDIRECT_URIS: "${MCP_REDIRECT_URIS:-}"
     ports:
       - "${TALERA_BIND:-127.0.0.1}:${TALERA_PORT:-8080}:8080"
     healthcheck:
