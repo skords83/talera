@@ -6,7 +6,7 @@ import pg from 'pg';
 import { createApp } from '../apps/api/dist/app.js';
 import { createOwner } from '../apps/api/dist/auth.js';
 import { withLibrary } from '../apps/api/dist/library.js';
-import { migrate } from '../apps/api/dist/database.js';
+import { lockMigrations, migrate, transaction } from '../apps/api/dist/database.js';
 import { inboxCreate, plainText, sourceFields, storyFields, versionFields } from '../packages/domain/dist/index.js';
 import { fixturePng, owner, samplePdf, testDatabaseUrl } from './fixtures.mjs';
 
@@ -81,18 +81,22 @@ before(async () => {
   await pool.query(phase21);
   await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
     ['003-editor-and-page-order.sql', createHash('sha256').update(phase21).digest('hex')]);
-  for (const migrationName of ['004-organization.sql', '005-inbox.sql', '006-mcp.sql']) {
-    const sql = await readFile(new URL('../apps/api/migrations/' + migrationName, import.meta.url), 'utf8');
-    await pool.query(sql);
-    await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
-      [migrationName, createHash('sha256').update(sql).digest('hex')]);
-  }
-  await pool.query(`INSERT INTO taxonomy (library_id,id,kind,name)
-    VALUES ($1,$2,'tag','Fiktives Bestandsschlagwort')`, [libraryId, legacyTagId]);
-  await pool.query(`INSERT INTO story_terms (library_id,story_id,term_id,kind) VALUES ($1,$2,$3,'tag')`,
-    [libraryId, legacyStory.id, legacyTagId]);
-  await pool.query(`INSERT INTO version_terms (library_id,version_id,term_id,kind) VALUES ($1,$2,$3,'tag')`,
-    [libraryId, legacyStory.preferredVersionId, legacyTagId]);
+  await transaction(pool, async client => {
+    // The test schemas share the database-wide PostgreSQL extension catalog.
+    await lockMigrations(client);
+    for (const migrationName of ['004-organization.sql', '005-inbox.sql', '006-mcp.sql']) {
+      const sql = await readFile(new URL('../apps/api/migrations/' + migrationName, import.meta.url), 'utf8');
+      await client.query(sql);
+      await client.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
+        [migrationName, createHash('sha256').update(sql).digest('hex')]);
+    }
+    await client.query(`INSERT INTO taxonomy (library_id,id,kind,name)
+      VALUES ($1,$2,'tag','Fiktives Bestandsschlagwort')`, [libraryId, legacyTagId]);
+    await client.query(`INSERT INTO story_terms (library_id,story_id,term_id,kind) VALUES ($1,$2,$3,'tag')`,
+      [libraryId, legacyStory.id, legacyTagId]);
+    await client.query(`INSERT INTO version_terms (library_id,version_id,term_id,kind) VALUES ($1,$2,$3,'tag')`,
+      [libraryId, legacyStory.preferredVersionId, legacyTagId]);
+  });
   await migrate(pool);
   const { rows: [second] } = await pool.query(`INSERT INTO users (login, password_hash)
     SELECT $1, password_hash FROM users WHERE login=$2 RETURNING id`, ['fixture-other', owner.login]);

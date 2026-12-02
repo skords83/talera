@@ -31,13 +31,17 @@ export async function transaction<T>(pool: Pool, run: (client: PoolClient) => Pr
   }
 }
 
+export async function lockMigrations(client: PoolClient) {
+  await client.query('SELECT pg_advisory_xact_lock(19387042)');
+}
+
 export async function migrate(pool: Pool) {
   const directory = new URL('../migrations/', import.meta.url);
   const files = (await readdir(directory)).filter(name => /^\d{3}-[a-z-]+\.sql$/.test(name)).sort();
   if (!files.length) throw new Error('Keine Migrationen gefunden');
 
   await transaction(pool, async client => {
-    await client.query('SELECT pg_advisory_xact_lock(19387042)');
+    await lockMigrations(client);
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         name text PRIMARY KEY,
