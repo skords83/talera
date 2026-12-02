@@ -1,22 +1,39 @@
 import { savedFilter } from '@talera/domain';
-import type { CatalogFilter, Collection, CollectionInput, Term, TermInput } from '@talera/domain';
+import type { CatalogFilter, Collection, CollectionInput, TagDetails, TagMatch, Term, TermInput } from '@talera/domain';
 import { expectRevision, LibraryError, required } from './library.js';
 
-type Rows = <T extends object>(sql: string, ...values: unknown[]) => Promise<T[]>;
-const termColumns = 'id, kind, name, parent_id AS "parentId", standard_key AS "standardKey", unclassified, revision';
+import { TagService, tagColumns, tagDetails, termColumns } from './tags.js';
+import type { Rows } from './tags.js';
 const collectionColumns = 'id, name, filter, revision';
 
 export class OrganizationService {
+  readonly tags = new TagService((sql, ...values) => this.rows(sql, ...values));
+
   constructor(private readonly rows: Rows) {}
 
   terms() {
-    return this.rows<Term>(`SELECT ${termColumns} FROM taxonomy WHERE library_id=$1 ORDER BY lower(name),id`);
+    return this.rows<Term>(`SELECT ${termColumns}, ARRAY(SELECT a.name FROM tag_synonyms a
+      WHERE a.library_id=$1 AND a.term_id=taxonomy.id ORDER BY a.key) AS synonyms
+      FROM taxonomy WHERE library_id=$1 ORDER BY lower(name),id`);
   }
 
-  termPage(offset: number, kind?: Term['kind'], q?: string, parentId?: string) {
-    return this.rows<Term>(`SELECT ${termColumns} FROM taxonomy WHERE library_id=$1
-      AND ($3::text IS NULL OR kind=$3) AND ($4::text IS NULL OR strpos(search_text,search_key($4))>0)
-      AND ($5::uuid IS NULL OR parent_id=$5) ORDER BY lower(name),id LIMIT 21 OFFSET $2`, offset, kind, q, parentId);
+  async termPage(offset: number, kind?: Term['kind'], q?: string, parentId?: string, groupIds?: string[]): Promise<(Term | TagDetails | TagMatch)[]> {
+    const groups = parentId ? [parentId] : groupIds;
+    if (kind === 'tag' || groupIds) {
+      return q ? this.tags.search(q, groups, offset) : this.rows<TagDetails>(`SELECT ${tagColumns}
+        FROM (${tagDetails} AND ($3::uuid[] IS NULL OR t.parent_id=ANY($3))) t
+        ORDER BY lower(name),id LIMIT 21 OFFSET $2`, offset, groups ?? null);
+    }
+    const terms = (start: number, limit: number) => this.rows<Term>(`SELECT ${termColumns} FROM taxonomy WHERE library_id=$1
+      AND ($2::text IS NULL OR kind=$2) AND ($3::text IS NULL OR strpos(search_text,search_key($3))>0)
+      AND kind<>'tag' AND ($4::uuid IS NULL OR parent_id=$4)
+      ORDER BY lower(name),id LIMIT $5 OFFSET $6`, kind ?? null, q || null, parentId ?? null, limit, start);
+    if (kind) return terms(offset, 21);
+    const tags = q ? await this.tags.search(q, groups, offset) : await this.rows<TagDetails>(`SELECT ${tagColumns}
+      FROM (${tagDetails} AND ($3::uuid[] IS NULL OR t.parent_id=ANY($3))) t ORDER BY lower(name),id LIMIT 21 OFFSET $2`, offset, groups ?? null);
+    if (tags.length === 21) return tags;
+    const tagCount = tags.length || offset === 0 ? offset + tags.length : await this.tags.count(q, groups);
+    return [...tags, ...await terms(Math.max(0, offset - tagCount), 21 - tags.length)];
   }
 
   collectionPage(offset: number) {
@@ -45,16 +62,30 @@ export class OrganizationService {
         if (cycle) throw new LibraryError(409, 'ORIGIN_CYCLE');
       }
     }
-    const [duplicate] = await this.rows(`SELECT id FROM taxonomy WHERE library_id=$1 AND kind=$2 AND
-      parent_id IS NOT DISTINCT FROM $3::uuid AND organization_key(name)=organization_key($4)
-      AND id IS DISTINCT FROM $5::uuid`, input.kind, input.parentId, input.name, id ?? null);
-    if (duplicate) throw new LibraryError(409, 'DUPLICATE_NAME');
+    let synonyms: string[] | undefined;
+    if (input.kind === 'tag') {
+      const current = id ? (await this.rows<{ name: string }>(
+        'SELECT name FROM tag_synonyms WHERE library_id=$1 AND term_id=$2 ORDER BY key', id)).map(item => item.name) : [];
+      const names = input.synonyms ?? current;
+      const distinct = await this.tags.distinctNames([input.name, ...names]);
+      if (distinct.length !== names.length + 1) throw new LibraryError(409, 'DUPLICATE_NAME');
+      const conflicts = await this.tags.conflicts(input.parentId, [input.name, ...names], id ? [id] : []);
+      if (conflicts.length) throw new LibraryError(409, 'DUPLICATE_NAME');
+      synonyms = names;
+    } else {
+      const [duplicate] = await this.rows(`SELECT id FROM taxonomy WHERE library_id=$1 AND kind=$2 AND
+        parent_id IS NOT DISTINCT FROM $3::uuid AND organization_key(name)=organization_key($4)
+        AND id IS DISTINCT FROM $5::uuid`, input.kind, input.parentId, input.name, id ?? null);
+      if (duplicate) throw new LibraryError(409, 'DUPLICATE_NAME');
+    }
     const [term] = id
-      ? await this.rows<Term>(`UPDATE taxonomy SET name=$3,parent_id=$4,unclassified=false,revision=revision+1
+      ? await this.rows<Term>(`UPDATE taxonomy SET name=$3,parent_id=$4,unclassified=false,revision=revision+1,updated_at=now()
         WHERE library_id=$1 AND id=$2 RETURNING ${termColumns}`, id, input.name, input.parentId)
       : await this.rows<Term>(`INSERT INTO taxonomy (library_id,kind,name,parent_id) VALUES ($1,$2,$3,$4)
         RETURNING ${termColumns}`, input.kind, input.name, input.parentId);
-    return required(term);
+    const saved = required(term);
+    if (synonyms !== undefined) await this.tags.replaceSynonyms(saved.id, synonyms);
+    return synonyms === undefined ? saved : { ...saved, synonyms };
   }
 
   async deleteTerm(id: string, revision: number) {
@@ -74,26 +105,6 @@ export class OrganizationService {
          WHERE l.library_id=$1 AND v.story_id=s.id AND l.term_id=$2))`, id);
     await this.rows(`UPDATE versions v SET revision=revision+1,updated_at=now() WHERE v.library_id=$1 AND
       EXISTS (SELECT 1 FROM version_terms l WHERE l.library_id=$1 AND l.version_id=v.id AND l.term_id=$2)`, id);
-  }
-
-  async mergeTags(from: string, into: string, revision: number, targetRevision: number) {
-    const source = await this.term(from);
-    const target = await this.term(into);
-    expectRevision(source.revision, revision);
-    expectRevision(target.revision, targetRevision);
-    if (source.kind !== 'tag' || target.kind !== 'tag' || from === into) throw new LibraryError(400, 'INVALID_INPUT');
-    await this.bumpTermOwners(from);
-    for (const [table, owner] of [['story_terms', 'story_id'], ['version_terms', 'version_id']]) {
-      await this.rows(`INSERT INTO ${table} (library_id,${owner},term_id,kind)
-        SELECT library_id,${owner},$3,kind FROM ${table} WHERE library_id=$1 AND term_id=$2 ON CONFLICT DO NOTHING`, from, into);
-    }
-    for (const collection of await this.collections()) {
-      const filter = collection.filter;
-      if (!filter?.criteria.tags.includes(from)) continue;
-      filter.criteria.tags = [...new Set(filter.criteria.tags.map(id => id === from ? into : id))];
-      await this.rows('UPDATE collections SET filter=$3,revision=revision+1 WHERE library_id=$1 AND id=$2', collection.id, filter);
-    }
-    await this.rows('DELETE FROM taxonomy WHERE library_id=$1 AND id=$2', from);
   }
 
   async linkTerms(owner: 'story' | 'version', ownerId: string, kind: 'origin' | 'culture' | 'tag', ids: string[] | undefined, legacy?: string[]) {
@@ -233,6 +244,7 @@ export function catalogQuery(filter: CatalogFilter, selected: Collection | undef
         OR to_tsvector('pg_catalog.german',search_text) @@ plainto_tsquery('pg_catalog.german',${queryKey}))`;
       ctes.push(`${matchingTerms}(id,kind) AS (
         SELECT id,kind FROM taxonomy WHERE library_id=$1 AND search_text LIKE ${pattern}
+        UNION SELECT term_id,'tag' FROM tag_synonyms WHERE library_id=$1 AND search_key(name) LIKE ${pattern}
         UNION SELECT t.id,t.kind FROM taxonomy t JOIN ${matchingTerms} a ON t.parent_id=a.id
           WHERE t.library_id=$1 AND a.kind='origin' AND t.kind='origin'
       )`, `${name}(story_id,version_id) AS MATERIALIZED (

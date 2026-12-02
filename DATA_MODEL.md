@@ -67,3 +67,13 @@ Die Übernahme ändert pro Anhang nur den Eigentümerverweis. Dateikennung, Prü
 ## Implementierung in Phase 5
 
 `006-mcp.sql` ergänzt `mcp_clients`, `mcp_grants` und `mcp_spent_refresh` additiv. Registrierte Clients speichern die exakte Rückleitungsadresse und optional einen Geheimnishash. Grants binden Talera-Konto, Client, Ressource und Scopes. Authorization Code, Access- und Refresh-Token werden ausschließlich gehasht gespeichert. Hashes bereits verwendeter Refresh-Tokens erkennen Wiederverwendung und werden kaskadierend mit der Verbindung entfernt. Das bestehende Posteingangsschema kennzeichnet MCP-Entwürfe mit `origin=mcp`. Übernahmen nutzen die unveränderten Phase-4-Belege.
+
+## Schlagwörter und Synonyme in Phase 5.1
+
+`007-tag-management.sql` ergänzt Taxonomie-Zeitstempel sowie `tag_synonyms(library_id, term_id, kind, name, key)`. Ein zusammengesetzter Fremdschlüssel bindet jede Zeile an ein Schlagwort derselben Bibliothek. Der normalisierte Schlüssel ist je Schlagwort eindeutig. Der Bibliotheksdienst überprüft die Eindeutigkeit bevorzugter Namen und Synonyme zusätzlich pro Gruppe, einschließlich „Ohne Gruppe“. Zuordnungen in `story_terms` und `version_terms` behalten die ID des bevorzugten Schlagworts.
+
+Historische Erstellungs- und Änderungsdaten bleiben zunächst unbekannt. Die Sortierung stellt unbekannte Zeitpunkte ans Ende. Neu angelegte und geänderte Einträge erhalten den wirklichen Zeitpunkt. „Märchenart“ wird als Standardgruppe für bestehende und neue Bibliotheken ergänzt. Besteht bereits eine gleichnamige Gruppe, bleibt sie verwendbar und behält ihre ID, Zuordnungen und Eigenschaften. Die Migration legt keine Schlagwörter an.
+
+`storyCount` zählt direkte Märchenzuordnungen, `versionCount` direkte Fassungszuordnungen. `usageCount` zählt eindeutige Märchen mit direkter oder indirekter Zuordnung über mindestens eine Fassung, einschließlich archivierter Märchen. Die Schwellen für unbenutzt, einmal und mehrfach beziehen sich auf `usageCount`.
+
+Die Merge-Vorschau enthält Sammlungen mit Quell- oder Ziel-IDs sowie Sammlungen mit möglicherweise betroffenen freien Suchtexten. Bei der Ausführung werden Quell-IDs in `collections.filter.criteria.tags` ersetzt und dedupliziert. Freie Suchtexte bleiben wörtlich erhalten. Ein Gruppenwechsel kann die kombinierte Filterlogik ändern. Der Datenbankdump enthält Synonyme und Zuordnungen.

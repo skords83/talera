@@ -70,3 +70,7 @@ Seiten lassen sich per beschrifteten Pfeiltasten ordnen und in einem Vorschau-Di
 ## Umsetzung in Phase 5
 
 Der Bereich **Integrationen** steht innerhalb der vorhandenen Einstellungen. Er zeigt Status, den kopierbaren Endpunkt, Client-Freigaben und ihre letzte Werkzeugnutzung. Ein nativer Dialog bestätigt den Widerruf. Die Autorisierungsansicht nutzt Talera-Schriften, Oberflächenfarben und Tastaturfokus. Eigene Checkboxen geben angeforderte Rechte einzeln frei. Leserechte sind vorausgewählt, Schreibrechte erfordern eine Auswahl. [Abnahmebilder](docs/phase-5.md#abnahmebilder)
+
+## Umsetzung in Phase 5.1
+
+Die Schlagwortverwaltung behält die einklappbaren Gruppen. Suche, Gruppen- und Nutzungsfilter sowie Sortierung stehen oberhalb der Liste. Verknüpfungen und mögliche Überschneidungen lassen sich bei Bedarf aufklappen. Trefferarten sind beschriftet. Der bestehende Dialog für Anlage und Bearbeitung zeigt mögliche Alternativen und verwaltet Synonyme. Die Zusammenführung zeigt Ziel, Quellen und Auswirkungen vor der separaten Bestätigung. [Abnahmebilder](docs/phase-5.1.md)

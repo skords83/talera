@@ -23,7 +23,9 @@ Die Liste unter `tools/list` enthält die vollständigen JSON-Schemas. `offset` 
 | `get_version` | `library:read` | `storyId`, `versionId`. Voller Klartext, unveränderte Editorstruktur oder Altformat, Quellen-IDs, Seiten, Zusammenfassung, Wortzahl, errechnete und persönliche Dauer, Anhangsanzahl. `attachments:read` schaltet Anhangsmetadaten und bearer-geschützte URLs frei. |
 | `search_sources` | `library:read` | Optional `q`, `type`, `offset`. Bibliografische Treffer mit stabilen IDs. |
 | `get_source` | `library:read` | `sourceId`, optional `offset`. Bibliografischer Eintrag mit paginierten Fassungsverweisen und Zitierseiten. |
-| `list_taxonomy` | `library:read` | Optional `q`, `kind` (`group`, `tag`, `origin`, `culture`), `parentId`, `offset`. |
+| `list_taxonomy` | `library:read` | Optional `q`, `kind`, `parentId` oder `groupIds`, `compact` und `offset`. Schlagwörter liefern bevorzugten Namen, Gruppe, Verwendung und bei Suche `match` und `matchedName`. |
+| `analyze_tags` | `library:read` | Optional `groupIds`, `offset`. Liefert Gesamtzahl, Gruppensummen, Nutzungszahlen, Synonyme und sprachliche Überschneidungen je Seite. |
+| `preview_tag_merge` | `library:read` | `sources` mit bis zu zehn Schlagwort-IDs, `into` und optional `keepNames`. Liefert bevorzugtes Ziel, Auswirkungen, Konflikte und Link zur Verwaltung. Die Bestätigung erfolgt in Talera. |
 | `list_collections` | `library:read` | Optional `offset`. Manuelle und dynamische Sammlungen, bei dynamischen Sammlungen mit Filter. |
 | `list_inbox` | `inbox:read` | Optional `offset`. Aktive Entwürfe des Kontos mit Links. |
 | `get_inbox_entry` | `inbox:read` | `inboxId`. Voller Entwurf mit Revision und Anhangsanzahl; Details zu Originalen mit `attachments:read`. |
@@ -33,7 +35,7 @@ Die Liste unter `tools/list` enthält die vollständigen JSON-Schemas. `offset` 
 | `promote_inbox_entry` | `inbox:promote` | `inboxId`, `confirmed: true`, `target` mit `revision` und `mode: story` mit optionalem `status` oder `mode: version` mit `storyId`. Die vorhandene Phase-4-Transaktion liefert einen bei identischer Wiederholung stabilen Beleg. |
 | `update_tale_metadata` | `library:write` | `storyId`, `revision`, `patch` mit Titel, Zusammenfassung, Status, Favorit oder Einordnung. |
 | `update_version` | `library:write` | `storyId`, `versionId`, `revision`, `patch` mit Fassungsfeldern. Persönliche Zeitmessungen sind vom Patch ausgeschlossen. |
-| `create_catalog_record` | `library:write` | `record` mit `type: source` und Quellenfeldern oder `type: term` und `kind: tag/origin/culture`, Name und `parentId` bzw. `null`. Zuerst nach wiederverwendbaren Einträgen suchen. |
+| `create_catalog_record` | `library:write` | `record` mit `type: source` und Quellenfeldern oder `type: term` und `kind: tag/origin/culture`, Name und `parentId` bzw. `null`. Zuerst nach wiederverwendbaren Einträgen suchen. Schlagwortstatus und Optionen siehe unten. |
 | `attach_originals` | `attachments:write` | Optional bei konfigurierten Datei-Origins. `inboxId`, `revision`, `files` mit bis zu vier dokumentierten ChatGPT-Dateireferenzen. Liefert tatsächlich gespeicherte Originale und die neue Revision. |
 
 Ein Entwurf akzeptiert `title`, `summary`, `content`, `origin`, `originIds`, `cultureIds`, `tagIds`, `sources`, `sourceNote` und `pages`. `content` akzeptiert Klartext oder das validierte Talera-Editorformat. `sources` sind Zitate aus `sourceId`, `pages` und optionalem `detail`. Bei der Übernahme als neues Märchen ist ein Titel erforderlich. Die Übernahme bestätigt der Nutzer ausdrücklich im Client; `confirmed` prüft das Protokollargument. Der Server kann die Absicht aus einem Chatverlauf nicht unabhängig verifizieren. Es gibt keine Lösch-, Zusammenführungs-, Benutzerverwaltungs- oder Bulk-Tools.
@@ -55,3 +57,19 @@ Der MCP-Adapter begrenzt Tool-Requests auf 3 MB, Tool-Ergebnisdaten auf 2,5 MB, 
 Technische Ereignisse enthalten bekannte Toolnamen, Konto-/Client-ID, Ergebniscode und bei Änderungen die Zielkennung, falls ermittelt. Letzte Nutzung erfasst fachliche Werkzeugversuche mit passendem Scope; reine Protokollerkennung und Binär-Downloads zählen dabei nicht. Technische Logs sollen über den Container- oder Log-Dienst rotiert werden. Ablaufbereinigung entfernt alte Codes und Freigaben stündlich, einschließlich der abhängigen Rotationshistorie. DCR-Registrierungen akzeptieren genau eine freigegebene Rückleitungsadresse und bleiben für erneute Autorisierung erhalten. Phase-4-Übernahmebelege und Importkennungen bleiben dauerhaft in PostgreSQL. Datenbank-Backups enthalten Autorisierungsmetadaten und Hashes, Entwürfe und Originale. [Betriebsanleitung](docs/deployment.md#mcp-aktivieren)
 
 [ChatGPT einrichten und abnehmen](docs/chatgpt.md) · [Lokale Phase-5-Abnahme](docs/phase-5.md)
+
+## Schlagwortsuche und Katalogisierung
+
+1. Märcheninhalt analysieren.
+2. Zentrale Themen, Motive, Figuren und Atmosphäre bestimmen.
+3. Relevante Gruppen mit `list_taxonomy` abrufen. Für den Bestand `kind: "tag"`, `groupIds` und optional `compact: true` verwenden. `nextOffset` bis zum Ende verfolgen.
+4. Passende vorhandene Namen und Synonyme bevorzugt wiederverwenden. Bei Synonymtreffern die ID der bevorzugten Bezeichnung verwenden.
+5. Ähnliche Schreibweisen, Teiltreffer und Wortvarianten fachlich prüfen. Verwandte Begriffe können unterschiedliche Suchabsichten ausdrücken.
+6. Neue Schlagwörter bei zusätzlichem Recherchewert anlegen.
+7. Zielgruppe, Anlass und Jahreszeit differenziert bewerten. Märchenart bei einer belastbaren Einordnung erfassen.
+8. Die IDs den passenden Märchen- oder Fassungsfeldern zuweisen.
+9. Wiederverwendete und neu angelegte Begriffe im Ergebnis ausweisen.
+
+Die Trefferarten sind `exact`, `normalized`, `synonym`, `variant`, `partial` und `similar`. Akzeptierte deutsche Umschriften sind Suchvarianten. Trigramme und Wortstämme vergleichen Schreibweisen und Wortformen. Die fachliche Beurteilung anhand des Märchens und des angezeigten Bestands bleibt Aufgabe des Assistenten. [Katalogisierungsrichtlinien](docs/katalogisierung.md)
+
+`create_catalog_record` gibt für Schlagwörter `status: "reused"` mit vorhandener ID bei einem eindeutigen Treffer innerhalb der Gruppe zurück. `status: "review"` enthält mögliche Alternativen mit IDs. Nach bewusster Prüfung lässt `record.allowSimilar: true` eine eigenständige Anlage zu und meldet `status: "created"`. Die Eindeutigkeitsprüfung gilt auch bei gleichzeitigen Anfragen. Synonymänderungen und Zusammenführungen werden in der browserbasierten Verwaltung bestätigt. Bestehende OAuth-Freigaben werden durch diese Werkzeuge nicht um neue Scopes erweitert.

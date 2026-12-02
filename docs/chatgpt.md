@@ -30,3 +30,7 @@ Verwende ein Testkonto beziehungsweise eine ausdrücklich für die Abnahme vorge
 | 11 | Widerrufe die Verbindung in Talera und wiederhole einen Leseaufruf. Der alte Zugriff muss verweigert werden. ChatGPT kann erneut um Autorisierung bitten. |
 
 Der übertragene Text, die ermittelten Metadaten und tatsächlich importierte Dateien sind getrennte Abnahmepunkte. Ein lokal erfolgreicher SDK-Test belegt das MCP-Protokoll. Die tatsächliche ChatGPT-Abnahme einschließlich des optionalen Dateitransfers erfordert diese Prüfung auf der erreichbaren Instanz.
+
+## Schlagwörter bei der Katalogisierung
+
+Bitte ChatGPT vor der Anlage um einen Überblick über die vorhandenen relevanten Gruppen. Synonyme führen zur bevorzugten Bezeichnung. Frage bei sprachlich ähnlichen Treffern nach dem Recherchewert eines zusätzlichen Begriffs und lass ChatGPT die wiederverwendeten und neu angelegten Schlagwörter im Ergebnis nennen. Eine mögliche Zusammenführung kann ChatGPT zur Prüfung anzeigen. Die Ausführung erfolgt nach deiner Bestätigung in der Talera-Verwaltung. [Katalogisierungsrichtlinien](katalogisierung.md) · [MCP-Werkzeuge](../MCP.md#schlagwortsuche-und-katalogisierung)

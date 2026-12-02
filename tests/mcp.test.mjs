@@ -36,13 +36,7 @@ before(async () => {
      SELECT 'fixture-foreign',password_hash FROM users WHERE login=$1 RETURNING id),
      l AS (INSERT INTO libraries (name) VALUES ('Fiktive zweite Bibliothek') RETURNING id)
     INSERT INTO memberships SELECT u.id,l.id,'owner' FROM u CROSS JOIN l`, [owner.login]);
-  const reservation = createServer();
-  await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
-  const port = reservation.address().port;
-  await new Promise(resolve => reservation.close(resolve));
-  origin = 'http://127.0.0.1:' + port;
-  app = await createApp(pool, origin, false, undefined, { enabled: true, redirects: [fixtureRedirect], fileOrigins: ['https://files.fixture.example'] });
-  await app.listen({ host: '127.0.0.1', port });
+  ({ app, origin } = await startMcpFixture());
   cookie = await session(owner);
   otherCookie = await session({ ...owner, login: 'fixture-other' });
   foreignCookie = await session({ ...owner, login: 'fixture-foreign' });
@@ -55,10 +49,21 @@ after(async () => {
   await admin.end();
 });
 
-async function client(token, modern = false) {
+async function startMcpFixture() {
+  const reservation = createServer();
+  await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+  const origin = 'http://127.0.0.1:' + port;
+  const app = await createApp(pool, origin, false, undefined, { enabled: true, redirects: [fixtureRedirect], fileOrigins: ['https://files.fixture.example'] });
+  await app.listen({ host: '127.0.0.1', port });
+  return { app, origin };
+}
+
+async function client(token, modern = false, endpoint = origin) {
   const client = new Client({ name: 'fixture-mcp', version: '1.0.0' },
     { versionNegotiation: { mode: modern ? { pin: '2026-07-28' } : 'legacy' } });
-  const transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
+  const transport = new StreamableHTTPClientTransport(new URL(endpoint + '/mcp'), {
     authProvider: token ? { token: async () => token } : undefined,
   });
   await client.connect(transport);
@@ -106,7 +111,8 @@ test('MCP entdeckt beide Protokollgenerationen und schützt alle fachlichen Aufr
   try {
     assert.equal(transport.protocolVersion, '2026-07-28');
     const { tools } = await mcp.listTools();
-    assert.equal(tools.length, 17);
+    assert.equal(tools.length, 19);
+    assert.equal(tools.find(tool => tool.name === 'preview_tag_merge').annotations.readOnlyHint, true);
     const readTool = tools.find(tool => tool.name === 'search_tales');
     assert.equal(readTool.annotations.readOnlyHint, true);
     assert.deepEqual(readTool._meta.securitySchemes, [{ type: 'oauth2', scopes: ['library:read'] }]);
@@ -286,4 +292,73 @@ test('MCP rate-limitiert wiederholte Requests', async () => {
     if (attempt === 0) assert.equal(status, 200);
   }
   assert.equal(status, 429);
+});
+
+test('MCP katalogisiert fiktive Märchen mit wiederverwendeten Themen und Motiven', async context => {
+  const { app: isolated, origin } = await startMcpFixture();
+  context.after(() => isolated.close());
+  const grant = await authorize(origin, cookie, ['library:read', 'library:write', 'inbox:write', 'inbox:promote']);
+  const readonly = await authorize(origin, cookie, ['library:read']);
+  const foreignGrant = await authorize(origin, foreignCookie, ['library:read']);
+  const { client: mcp } = await client(grant.access_token, false, origin);
+  const { client: read } = await client(readonly.access_token, false, origin);
+  const { client: foreign } = await client(foreignGrant.access_token, false, origin);
+  const rest = async (method, path, body) => {
+    const response = await fetch(origin + '/api/v1' + path, { method,
+      headers: { cookie, origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.ok(response.ok, await response.clone().text());
+    return response.json();
+  };
+  try {
+    const groups = (await data(read, 'list_taxonomy', { kind: 'group' })).items;
+    const theme = groups.find(group => group.standardKey === 'theme');
+    const motif = groups.find(group => group.standardKey === 'motif');
+    const create = (name, parentId, allowSimilar = false) => ({ record: { type: 'term', allowSimilar,
+      fields: { kind: 'tag', name, parentId } } });
+    assert.equal((await invoke(read, 'create_catalog_record', create('Lichthilfe', theme.id))).code, 'INSUFFICIENT_SCOPE');
+    const concurrent = await Promise.all(['Lichthilfe', 'LICHTHILFE'].map(name =>
+      data(mcp, 'create_catalog_record', create(name, theme.id))));
+    assert.deepEqual(concurrent.map(item => item.status).sort(), ['created', 'reused']);
+    const topic = concurrent.find(item => item.status === 'created');
+    assert.equal(concurrent.find(item => item.status === 'reused').id, topic.id);
+    await rest('PUT', '/taxonomy/' + topic.id, { kind: 'tag', name: topic.name, parentId: theme.id, revision: topic.revision,
+      synonyms: ['Hilfe am Licht'] });
+    const synonym = await data(mcp, 'create_catalog_record', create('Hilfe am Licht', theme.id));
+    assert.equal(synonym.existing.match, 'synonym');
+    assert.equal(synonym.id, topic.id);
+    const variation = await data(mcp, 'create_catalog_record', create('Lichthilfen', theme.id));
+    assert.equal(variation.status, 'review');
+    assert.ok(variation.alternatives.some(item => item.id === topic.id && item.match === 'variant'));
+    const related = await data(mcp, 'create_catalog_record', create('Lichthilfen', theme.id, true));
+    assert.equal(related.status, 'created');
+    const recurring = await data(mcp, 'create_catalog_record', create('Funkelnder Wegweiser', motif.id));
+    const inventory = (await data(read, 'list_taxonomy', { kind: 'tag', groupIds: [theme.id, motif.id] })).items;
+    for (const id of [topic.id, related.id, recurring.id]) assert.ok(inventory.some(tag => tag.id === id));
+    for (const [title, content, topicQuery] of [
+      ['Das Fadenlicht', 'Ein fiktiver Funke zeigt einer Wanderin den Heimweg. Sie teilt das Licht.', 'Hilfe am Licht'],
+      ['Die Wolkenlaterne', 'Ein leuchtender Stein weist einem erfundenen Fuchs den Pfad. Er hilft einer Reisenden.', topic.name],
+      ['Der silberne Kiesel', 'Eine Lampe aus Kieseln führt zwei erfundene Wanderer über den Steg.', 'HILFE AM LICHT'],
+    ]) {
+      const topics = await data(read, 'list_taxonomy', { kind: 'tag', parentId: theme.id, q: topicQuery });
+      const motifs = await data(read, 'list_taxonomy', { kind: 'tag', parentId: motif.id, q: 'Funkelnder Wegweiser' });
+      assert.equal(topics.items[0].id, topic.id);
+      assert.equal(motifs.items[0].id, recurring.id);
+      const id = randomUUID();
+      const entry = await data(mcp, 'create_inbox_entry', { id, draft: { title, content,
+        tagIds: [topics.items[0].id, motifs.items[0].id] } });
+      await data(mcp, 'promote_inbox_entry', { inboxId: id, confirmed: true, target: { mode: 'story', revision: entry.revision } });
+    }
+    const statistics = await data(read, 'analyze_tags', { groupIds: [theme.id, motif.id] });
+    assert.equal(statistics.items.find(tag => tag.id === topic.id).usageCount, 3);
+    assert.equal(statistics.items.find(tag => tag.id === related.id).usageCount, 0);
+    assert.equal((await data(read, 'search_tales', { filter: { q: 'Hilfe am Licht' } })).total, 3);
+    const selection = { sources: [related.id], into: topic.id, keepNames: true };
+    const preview = await data(read, 'preview_tag_merge', selection);
+    assert.ok(preview.synonyms.includes('Lichthilfen'));
+    assert.equal((await invoke(foreign, 'preview_tag_merge', selection)).code, 'NOT_FOUND');
+    assert.ok(!(await mcp.listTools()).tools.some(tool => tool.name === 'merge_tags'));
+    assert.equal((await data(read, 'list_taxonomy', { kind: 'tag', q: 'Lichthilfen' })).items[0].id, related.id);
+  } finally {
+    await Promise.all([mcp.close(), read.close(), foreign.close()]);
+  }
 });

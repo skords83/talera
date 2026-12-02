@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { attachmentOrder, inboxCreate, inboxPublish, inboxUpdate, catalogFilter, collectionInput, id, termInput, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
+import { attachmentOrder, inboxCreate, inboxPublish, inboxUpdate, catalogFilter, collectionInput, id, tagMerge, termInput, readingSpeed, revision, sourceFields, storyFields, uploadLimit, versionFields } from '@talera/domain';
 import type { Actor } from '@talera/domain';
 import { validateAttachment } from './attachments.js';
 import { sessionActor, sessionToken } from './auth.js';
@@ -77,19 +77,40 @@ export async function libraryRoutes(app: FastifyInstance, pool: Pool, secure: bo
   app.get('/collections/counts', request => run(request, false, service => service.collectionCounts()));
   const terms = '/taxonomy';
   app.get(terms, request => run(request, false, service => service.organization.terms()));
-  app.post(terms, async (request, reply) => reply.code(201).send(await run(request, true, service =>
+  const taxonomyJson = { bodyLimit: 160_000 };
+  app.post(terms, taxonomyJson, async (request, reply) => reply.code(201).send(await run(request, true, service =>
     service.organization.saveTerm(parse(termInput, request.body)))));
-  app.put(terms + '/:id', request => run(request, true, service =>
+  app.put(terms + '/:id', taxonomyJson, request => run(request, true, service =>
     service.organization.saveTerm(parse(termInput, request.body), parse(resourceId, request.params).id)));
   app.delete(terms + '/:id', async (request, reply) => {
     await run(request, true, service => service.organization.deleteTerm(parse(resourceId, request.params).id,
       parse(deleteInput, request.body).revision));
     return reply.code(204).send();
   });
-  app.post(terms + '/:id/merge', async (request, reply) => {
-    const input = parse(z.strictObject({ into: id, revision, targetRevision: revision }), request.body);
-    await run(request, true, service => service.organization.mergeTags(parse(resourceId, request.params).id,
-      input.into, input.revision, input.targetRevision));
+  app.get(terms + '/tags', request => run(request, false, service => service.organization.tags.list()));
+  app.get(terms + '/tags/overlaps', request => run(request, false, service => service.organization.tags.overlaps()));
+  app.get(terms + '/tags/:id/references', request => run(request, false, async service => {
+    const { id } = parse(resourceId, request.params);
+    if ((await service.organization.term(id)).kind !== 'tag') throw new LibraryError(404, 'NOT_FOUND');
+    return service.organization.tags.references([id]);
+  }));
+  app.post(terms + '/tags/search', request => {
+    const { q, groupIds } = parse(z.strictObject({ q: z.string().trim().min(1).max(300).refine(q => !q.includes('\0')),
+      groupIds: z.array(id).max(20).optional() }), request.body);
+    return run(request, false, service => service.organization.tags.search(q, groupIds, 0, 1000));
+  });
+  app.post(terms + '/tags/check', request => {
+    const input = parse(termInput, request.body);
+    return run(request, false, service => service.organization.tags.check(input));
+  });
+  app.post(terms + '/tags/merge-preview', request => run(request, false, service =>
+    service.organization.tags.preview(parse(tagMerge, request.body))));
+  app.post(terms + '/tags/merge', async (request, reply) => {
+    const { selection, fingerprint, allowCrossGroup } = parse(z.strictObject({
+      selection: tagMerge, fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+      confirmed: z.literal(true), allowCrossGroup: z.boolean().default(false),
+    }), request.body);
+    await run(request, true, service => service.organization.tags.merge(selection, fingerprint, allowCrossGroup));
     return reply.code(204).send();
   });
 

@@ -42,6 +42,7 @@ const putVersion = (story, previous, fields, status = 200) => call('PUT', versio
 const legacyStory = { id: randomUUID(), preferredVersionId: randomUUID() };
 const legacyContent = '## Fixture\r\n\r\n**Alttext** *kursiv*  ';
 const legacyPages = [randomUUID(), randomUUID()];
+const legacyTagId = randomUUID();
 
 before(async () => {
   await admin.query('CREATE SCHEMA ' + schema);
@@ -80,6 +81,18 @@ before(async () => {
   await pool.query(phase21);
   await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
     ['003-editor-and-page-order.sql', createHash('sha256').update(phase21).digest('hex')]);
+  for (const migrationName of ['004-organization.sql', '005-inbox.sql', '006-mcp.sql']) {
+    const sql = await readFile(new URL('../apps/api/migrations/' + migrationName, import.meta.url), 'utf8');
+    await pool.query(sql);
+    await pool.query('INSERT INTO schema_migrations (name,checksum) VALUES ($1,$2)',
+      [migrationName, createHash('sha256').update(sql).digest('hex')]);
+  }
+  await pool.query(`INSERT INTO taxonomy (library_id,id,kind,name)
+    VALUES ($1,$2,'tag','Fiktives Bestandsschlagwort')`, [libraryId, legacyTagId]);
+  await pool.query(`INSERT INTO story_terms (library_id,story_id,term_id,kind) VALUES ($1,$2,$3,'tag')`,
+    [libraryId, legacyStory.id, legacyTagId]);
+  await pool.query(`INSERT INTO version_terms (library_id,version_id,term_id,kind) VALUES ($1,$2,$3,'tag')`,
+    [libraryId, legacyStory.preferredVersionId, legacyTagId]);
   await migrate(pool);
   const { rows: [second] } = await pool.query(`INSERT INTO users (login, password_hash)
     SELECT $1, password_hash FROM users WHERE login=$2 RETURNING id`, ['fixture-other', owner.login]);
@@ -115,7 +128,15 @@ test('Phase-2.1-Bestand erhält Herkunft, Kultur, Text und Seitenreihenfolge bei
     assert.equal((await call('POST', '/catalog/search', { filter: { origins: [term.id] } })).json().items[0].id, migrated.id);
   }
   assert.equal(migrated.cultureIds.length, 2);
-  assert.equal(vocabulary.filter(term => term.standardKey).length, 7);
+  assert.equal(vocabulary.filter(term => term.standardKey).length, 8);
+  assert.equal(vocabulary.find(term => term.standardKey === 'fairy-tale-type').name, 'Märchenart');
+  assert.deepEqual(migrated.tagIds, [legacyTagId]);
+  assert.deepEqual(initial.tagIds, [legacyTagId]);
+  const oldTag = (await call('GET', '/taxonomy/tags')).json().find(tag => tag.id === legacyTagId);
+  assert.deepEqual(oldTag.synonyms, []);
+  assert.equal(oldTag.usageCount, 1);
+  assert.equal(oldTag.createdAt, null);
+  assert.equal(oldTag.updatedAt, null);
   assert.deepEqual(initial.attachments.map(item => item.id), legacyPages);
   const order = { ids: [...legacyPages].reverse(), revision: initial.revision };
   await call('PUT', path + '/attachments/order', order, { cookie: other, status: 404 });
@@ -347,6 +368,8 @@ test('Schlagwortverwaltung schützt Revisionen und führt Zuordnungen und gespei
   const source = await addTerm('tag', 'Fixture   Ähre', group.id);
   await addTerm('tag', 'FIXTURE ÄHRE', group.id, { status: 409 });
   const target = await addTerm('tag', 'Fixture Ziel', group.id);
+  const selection = { sources: [source.id], into: target.id, keepNames: true };
+  const stale = (await call('POST', '/taxonomy/tags/merge-preview', selection)).json();
   const revised = (await call('PUT', '/taxonomy/' + target.id, {
     kind: 'tag', name: 'Fixture Neuer Name', parentId: group.id, revision: target.revision,
   })).json();
@@ -355,17 +378,37 @@ test('Schlagwortverwaltung schützt Revisionen und führt Zuordnungen und gespei
     version: { content: 'Fixture Zusammenführung', tagIds: [source.id] },
   }, { status: 201 })).json();
   const collection = await addCollection('Fixture Mergevormerkung', { tags: [source.id, target.id] });
-  const merge = targetRevision => call('POST', '/taxonomy/' + source.id + '/merge',
-    { into: target.id, revision: source.revision, targetRevision }, { status: targetRevision === revised.revision ? 204 : 409 });
-  await merge(target.revision);
-  await merge(revised.revision);
+  await call('POST', '/taxonomy/tags/merge', { selection, fingerprint: stale.fingerprint, confirmed: true }, { status: 409 });
+  const preview = (await call('POST', '/taxonomy/tags/merge-preview', selection)).json();
+  assert.equal(preview.target.revision, revised.revision);
+  assert.deepEqual(preview.synonyms, [source.name]);
+  assert.deepEqual(preview.stories.map(item => item.id), [story.id]);
+  assert.deepEqual(preview.versions.map(item => item.id), [story.preferredVersionId]);
+  assert.deepEqual(preview.collections.map(item => item.id), [collection.id]);
+  const merge = { selection, fingerprint: preview.fingerprint, confirmed: true };
+  await call('POST', '/taxonomy/tags/merge', { ...merge, confirmed: false }, { status: 400 });
+  await call('POST', '/taxonomy/tags/merge', { ...merge, fingerprint: '0'.repeat(64) }, { status: 409 });
+  await pool.query(`CREATE FUNCTION deny_fixture_merge() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'fixture rollback'; END $$;
+    CREATE TRIGGER deny_fixture_merge BEFORE INSERT ON tag_synonyms
+      FOR EACH ROW EXECUTE FUNCTION deny_fixture_merge()`);
+  try {
+    await call('POST', '/taxonomy/tags/merge', merge, { status: 500 });
+    assert.deepEqual((await call('GET', storyPath(story))).json().tagIds.sort(), [source.id, target.id].sort());
+    assert.deepEqual((await call('GET', versionPath(story))).json().tagIds, [source.id]);
+    assert.deepEqual((await call('GET', '/collections')).json().find(item => item.id === collection.id).filter.criteria.tags, [source.id, target.id]);
+    assert.equal((await call('POST', '/taxonomy/tags/merge-preview', selection)).json().fingerprint, preview.fingerprint);
+  } finally {
+    await pool.query('DROP TRIGGER deny_fixture_merge ON tag_synonyms; DROP FUNCTION deny_fixture_merge()');
+  }
+  await call('POST', '/taxonomy/tags/merge', merge, { status: 204 });
   assert.deepEqual((await call('GET', storyPath(story))).json().tagIds, [target.id]);
   assert.deepEqual((await call('GET', versionPath(story))).json().tagIds, [target.id]);
   assert.deepEqual((await call('GET', '/collections')).json().find(item => item.id === collection.id).filter.criteria.tags, [target.id]);
   assert.equal((await search(undefined, { input: { collectionId: collection.id } })).items[0].id, story.id);
   assert.equal((await search({ q: 'neuer name' })).items[0].id, story.id);
   await call('DELETE', '/taxonomy/' + group.id, { revision: group.revision }, { status: 409 });
-  await call('DELETE', '/taxonomy/' + target.id, { revision: revised.revision }, { status: 204 });
+  await call('DELETE', '/taxonomy/' + target.id, { revision: revised.revision + 1 }, { status: 204 });
   assert.equal((await search({ tags: [target.id] })).total, 0);
   await call('DELETE', '/taxonomy/' + group.id, { revision: group.revision }, { status: 204 });
 });
@@ -631,4 +674,36 @@ test('Der gemeinsame Importdienst kennzeichnet spätere MCP-Entwürfe und erlaub
   assert.equal((await readInbox(created)).origin, 'mcp');
   await call('POST', '/inbox', { id: randomUUID(), draft: {}, origin: 'mcp' }, { status: 400 });
   await call('DELETE', inboxPath(created), { revision: 1 }, { status: 204 });
+});
+
+test('Synonyme, Unicode, Gruppen und konkurrierende Schlagwortanlage', async () => {
+  const group = await addTerm('group', 'Fixture Schreibweisen');
+  const another = await addTerm('group', 'Fixture Weitere Schreibweisen');
+  const fields = { kind: 'tag', name: 'Ähren sammeln', parentId: group.id, synonyms: ['Korn   suchen', 'Getreide bergen'] };
+  const path = '/taxonomy';
+  const tag = (await call('POST', path, fields, { status: 201 })).json();
+  assert.equal((await call('POST', path + '/tags/check', { ...fields, name: 'Ähren sammeln' })).json().existing.match, 'exact');
+  assert.equal((await call('POST', path + '/tags/check', { ...fields, name: 'A\u0308HREN  SAMMELN' })).json().existing.match, 'normalized');
+  const check = (await call('POST', path + '/tags/check', { ...fields, name: 'korn suchen' })).json();
+  assert.deepEqual(check.existing, { id: tag.id, name: 'korn suchen', preferredName: tag.name, match: 'synonym' });
+  assert.equal((await call('POST', path + '/tags/search', { q: 'aehren sammeln' })).json()[0].match, 'variant');
+  assert.equal((await call('POST', path + '/tags/search', { q: 'Getreide bergen' })).json()[0].id, tag.id);
+  assert.equal((await call('POST', path + '/tags/search', { q: 'Ähren sammelln' })).json()[0].match, 'similar');
+  await addTerm('tag', 'Korn suchen', group.id, { status: 409 });
+  const unrelated = await addTerm('tag', 'Korn suchen', another.id);
+  await call('PUT', path + '/' + tag.id, { ...fields, parentId: another.id, revision: tag.revision }, { status: 409 });
+  await call('PUT', path + '/' + tag.id, { ...fields, revision: tag.revision, synonyms: ['Korn finden'] }, { cookie: other, status: 404 });
+  const modified = (await call('PUT', path + '/' + tag.id, { ...fields, revision: tag.revision, synonyms: ['Korn finden'] })).json();
+  assert.deepEqual(modified.synonyms, ['Korn finden']);
+  assert.equal((await call('POST', path + '/tags/check', { ...fields, name: 'Getreide bergen' })).json().existing, null);
+  const variants = await Promise.all(['Waldfund', 'WALDFUND'].map(name => app.inject({
+    method: 'POST', url: '/api/v1/taxonomy', headers: { cookie: own, origin },
+    payload: { kind: 'tag', name, parentId: group.id },
+  })));
+  assert.deepEqual(variants.map(response => response.statusCode).sort(), [201, 409]);
+  const selection = { sources: [unrelated.id], into: tag.id };
+  const preview = (await call('POST', path + '/tags/merge-preview', selection)).json();
+  assert.equal(preview.crossGroup, true);
+  await call('POST', path + '/tags/merge', { selection, fingerprint: preview.fingerprint, confirmed: true }, { status: 409 });
+  assert.ok((await call('GET', path)).json().some(entry => entry.id === unrelated.id));
 });

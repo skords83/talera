@@ -162,8 +162,9 @@ test('Sammlungsgrößen, Kartenaktionen und Schlagwort-Merge erhalten Zuordnunge
   await main(page).getByRole('button', { name: 'Bearbeiten' }).click();
   const dialog = page.getByRole('dialog', { name: 'Eintrag bearbeiten' });
   await dialog.getByLabel('Ziel-Schlagwort').selectOption(data.target.id);
-  page.once('dialog', confirmation => confirmation.accept());
-  await dialog.getByRole('button', { name: 'Zusammenführen' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Vorschau der Zusammenführung' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Zusammenführen', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Zusammenführung bestätigen' }).click();
   await expect(dialog).toBeHidden();
   expect((await data.send('GET', '/stories/' + first.id)).tagIds).toEqual([data.target.id]);
   expect((await data.send('GET', '/collections')).find(item => item.id === data.dynamic.id).filter.criteria.tags)

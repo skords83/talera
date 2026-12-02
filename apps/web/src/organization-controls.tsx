@@ -5,9 +5,9 @@ import { catalogFilter } from '@talera/domain';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, X } from 'lucide-react';
 import { groupTags, normalized, OriginName, OriginTree } from './organization-tree.js';
 import { useRemote } from './library-api.js';
-import { libraryText as t, organizationText as o, strings } from './strings.js';
+import { libraryText as t, organizationText as o, strings, tagText } from './strings.js';
 
-export type Choice = { id: string; label: string };
+export type Choice = { id: string; label: string; synonyms?: string[] };
 export type FilterOptions = { terms: Term[]; collections: Collection[]; sources: Choice[] };
 export const emptyFilter = catalogFilter.parse({});
 
@@ -25,7 +25,7 @@ export function termLabel(term: Term, byId: ReadonlyMap<string, Term>) {
 export function termChoices(terms: Term[], kind: Term['kind']) {
   const byId = new Map(terms.map(item => [item.id, item]));
   return terms.filter(term => term.kind === kind)
-    .map(term => ({ id: term.id, label: termLabel(term, byId) }))
+    .map(term => ({ id: term.id, label: termLabel(term, byId), synonyms: term.synonyms }))
     .sort((left, right) => left.label.localeCompare(right.label, 'de'));
 }
 
@@ -40,11 +40,22 @@ function Check({ children, checked, change, disabled }: {
     onChange={event => change(event.target.checked)} />{children}</label>;
 }
 
+const compactSpaces = (text: string) => text.trim().replace(/\s+/gu, ' ');
+const germanSpelling = (text: string) => compactSpaces(text).normalize().toLowerCase()
+  .replaceAll('ä', 'ae').replaceAll('ö', 'oe').replaceAll('ü', 'ue').replaceAll('ß', 'ss');
+
+function matchesChoice(choice: Choice, query: string) {
+  const needle = normalized(compactSpaces(query));
+  const spelling = germanSpelling(query);
+  return [choice.label, ...choice.synonyms ?? []].some(label =>
+    normalized(compactSpaces(label)).includes(needle) || germanSpelling(label).includes(spelling));
+}
+
 export function ChoiceList({ label, choices, selected, change, initialOpen = false, limit = 100 }: {
   label: string; choices: Choice[]; selected: string[]; change: (ids: string[]) => void; initialOpen?: boolean; limit?: number;
 }) {
   const [query, setQuery] = useState('');
-  const shown = choices.filter(choice => selected.includes(choice.id) || normalized(choice.label).includes(normalized(query.trim())));
+  const shown = choices.filter(choice => selected.includes(choice.id) || matchesChoice(choice, query));
   return <details className="filter-group" open={initialOpen || undefined}>
     <summary>{label}{selected.length > 0 && <span className="filter-number">{selected.length}</span>}</summary>
     {choices.length > 7 && <input type="search" aria-label={o.termSearch(label)} placeholder={o.termSearch(label)}
@@ -58,13 +69,13 @@ export function ChoiceList({ label, choices, selected, change, initialOpen = fal
   </details>;
 }
 
-export function TermPicker({ label, choices, selected, change }: {
-  label: string; choices: Choice[]; selected: string[]; change: (ids: string[]) => void;
+export function TermPicker({ label, choices, selected, change, limit = 100 }: {
+  label: string; choices: Choice[]; selected: string[]; change: (ids: string[]) => void; limit?: number;
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const suggestions = choices.filter(choice => !selected.includes(choice.id) && normalized(choice.label).includes(normalized(query.trim()))).slice(0, 12);
+  const suggestions = choices.filter(choice => !selected.includes(choice.id) && matchesChoice(choice, query)).slice(0, 12);
   function add(id: string) {
     change([...selected, id]);
     setQuery('');
@@ -84,7 +95,7 @@ export function TermPicker({ label, choices, selected, change }: {
         onKeyDown={event => {
           if (event.key === 'Escape') setOpen(false);
           if (event.key === 'Enter' && open && suggestions.length) { event.preventDefault(); add(suggestions[0].id); }
-        }} disabled={selected.length >= 100} />
+        }} disabled={selected.length >= limit} />
       {open && <div className="term-suggestions" aria-label={label}>
         {suggestions.length ? suggestions.map(choice => <button type="button" className="quiet" key={choice.id}
           onClick={() => { input.current?.focus(); add(choice.id); }}>{choice.label}</button>) : <p className="metadata">{choices.length ? o.noMatches : o.empty}</p>}
@@ -101,8 +112,9 @@ export function Classification<T extends { originIds?: string[]; cultureIds?: st
   if (result.error) return <p role="alert">{result.error} <button type="button" onClick={result.reload}>{strings.retry}</button></p>;
   if (!result.data) return <p role="status">{strings.loading}</p>;
   return <div className="classification-input">
+    <p className="metadata">{tagText.principle}</p>
     {([['originIds', 'origin', o.origins], ['cultureIds', 'culture', o.cultures], ['tagIds', 'tag', o.tags]] as const).map(([key, kind, label]) =>
-      <TermPicker key={key} label={label} choices={termChoices(terms, kind)} selected={value[key] ?? []}
+      <TermPicker key={key} label={label} choices={termChoices(terms, kind)} limit={kind === 'tag' ? Infinity : 100} selected={value[key] ?? []}
         change={ids => change({ ...value, [key]: ids })} />)}
   </div>;
 }
@@ -164,7 +176,7 @@ export function Filters({ filter, change, options }: {
         if (!tags.length) return null;
         const ids = new Set(tags.map(tag => tag.id));
         return <div key={id}>
-          <ChoiceList label={label} choices={tags.map(tag => ({ id: tag.id, label: tag.name }))}
+          <ChoiceList label={label} choices={tags.map(tag => ({ id: tag.id, label: tag.name, synonyms: tag.synonyms }))}
             selected={filter.tags.filter(id => ids.has(id))} change={next => {
               const tags = [...filter.tags.filter(id => !ids.has(id)), ...next];
               if (tags.length <= 100) update('tags', tags);

@@ -572,3 +572,42 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .integration-check input { width: auto; margin: 0; accent-color: var(--accent); }
 .integrations-panel dialog p { margin-block: .75rem; }
 .integrations-panel summary { cursor: pointer; }
+
+.tag-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .75rem;
+  margin-block: .75rem;
+}
+
+.tag-filters label, .tag-usage {
+  display: grid;
+  gap: .25rem;
+}
+
+.tag-usage, .tag-merge-preview {
+  overflow-wrap: anywhere;
+}
+
+.tag-row-details {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: .85rem;
+}
+
+.tag-row-details details[open] {
+  flex-basis: 100%;
+}
+
+.tag-usage summary {
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.tag-match {
+  display: block;
+}
+
+.tag-merge-preview ul, .tag-usage ul {
+  padding-inline-start: 1.25rem;
+}

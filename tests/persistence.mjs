@@ -77,11 +77,14 @@ try {
   const book = await (await api('POST', '/sources', 201, { type: 'book', title: 'Fixture Buch' })).json();
   const content = '# Fixture\n**Testtext**';
   const term = await (await api('POST', '/taxonomy', 201, { kind: 'origin', name: 'Fixture Herkunft', parentId: null })).json();
+  const tag = await (await api('POST', '/taxonomy', 201, {
+    kind: 'tag', name: 'Fiktives Weglicht', parentId: null, synonyms: ['Fiktiver Lichtpfad'],
+  })).json();
   const collection = await (await api('POST', '/collections', 201, {
     name: 'Fixture Sammlung', filter: { version: 1, criteria: { origins: [term.id] } },
   })).json();
   const story = await (await api('POST', '/stories', 201, {
-    story: { title: 'Fixture Persistenz', originIds: [term.id] }, version: { content, sources: [{ sourceId: book.id, pages: '23' }] },
+    story: { title: 'Fixture Persistenz', originIds: [term.id], tagIds: [tag.id] }, version: { content, sources: [{ sourceId: book.id, pages: '23' }] },
   })).json();
   const versionPath = '/stories/' + story.id + '/versions/' + story.preferredVersionId;
   const image = await (await api('POST', versionPath + '/attachments', 201, fixturePng)).json();
@@ -145,6 +148,9 @@ try {
   assert.equal(integrations.connections[0].name, 'Fiktiver MCP-Client');
   console.log('Container-Neuerstellung: OAuth-Verbindung, MCP-Übernahmebeleg und Original erhalten.');
 
+  const vocabulary = await (await api('GET', '/taxonomy', 200)).json();
+  assert.deepEqual(vocabulary.find(term => term.id === tag.id).synonyms, ['Fiktiver Lichtpfad']);
+  assert.ok(vocabulary.some(term => term.standardKey === 'fairy-tale-type'));
   const db = ['exec', '-T', 'db'];
   const dump = compose([...db, 'pg_dump', '-U', 'postgres', '-Fc', 'talera'], undefined, true);
   compose([...db, 'createdb', '-U', 'postgres', 'talera_restore_test']);
@@ -163,6 +169,12 @@ try {
        WHERE s.search_text LIKE '%persistenz%'`], undefined, true);
   assert.equal(restoredCollection.toString().trim(), 'Fixture Herkunft|Fixture Sammlung');
   console.log('Wiederherstellung: Originaldaten, Suchspalten, Herkunft und Sammlung stimmen überein.');
+  const restoredTag = compose([...db, 'psql', '-U', 'postgres', '-d', 'talera_restore_test', '-At', '-v', 'ON_ERROR_STOP=1',
+    '-c', `SELECT t.name,a.name FROM story_terms l JOIN taxonomy t ON (t.library_id,t.id)=(l.library_id,l.term_id)
+      JOIN tag_synonyms a ON (a.library_id,a.term_id)=(t.library_id,t.id) WHERE l.kind='tag'`], undefined, true);
+  assert.equal(restoredTag.toString().trim(), 'Fiktives Weglicht|Fiktiver Lichtpfad');
+  console.log('Wiederherstellung: bevorzugtes Schlagwort, Synonym und Märchenzuordnung erhalten.');
+
   const restoredInbox = compose([...db, 'psql', '-U', 'postgres', '-d', 'talera_restore_test', '-At', '-v', 'ON_ERROR_STOP=1',
     '-c', `SELECT i.id,a.id,a.page_position,encode(a.original,'hex'),encode(sha256(a.original),'hex')=a.sha256
       FROM inbox_items i JOIN attachments a ON a.library_id=i.library_id AND

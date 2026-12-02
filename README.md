@@ -72,6 +72,8 @@ Ein PostgreSQL-Dump der Datenbank enthält auch die Originale. Für eine Sicheru
 - [Phase 3.2 und Abnahmebilder](docs/phase-3.2.md)
 - [Phase 4 und Abnahmebilder](docs/phase-4.md)
 - [Phase 5 und Abnahmebilder](docs/phase-5.md)
+- [Phase 5.1 und Abnahmebilder](docs/phase-5.1.md)
+- [Katalogisierungsrichtlinien](docs/katalogisierung.md)
 
 ## Entscheidungen
 Fachlicher Umfang und Designrichtung wurden gemeinsam abgestimmt. Konkrete Implementierungsdetails in diesen Dateien sind Vorschläge, insbesondere Authentifizierung, Datenbankschema, API-Verträge und Offline-Strategie. Vor Implementierung auf Kompatibilität prüfen. Keine externe KI-API als Voraussetzung.

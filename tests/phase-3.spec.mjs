@@ -126,8 +126,9 @@ test('Schlagwortverwaltung legt an, benennt um und führt mit einem vorhandenen 
   await updated.getByLabel('Aktionen für „Fixture Wintersuche“').click();
   await updated.getByRole('button', { name: 'Bearbeiten' }).click();
   await edit.getByLabel('Ziel-Schlagwort').selectOption({ label: 'Themen / Heimkehr' });
-  page.once('dialog', dialog => dialog.accept());
-  await edit.getByRole('button', { name: 'Zusammenführen' }).click();
+  await expect(edit.getByRole('heading', { name: 'Vorschau der Zusammenführung' })).toBeVisible();
+  await edit.getByRole('button', { name: 'Zusammenführen', exact: true }).click();
+  await edit.getByRole('button', { name: 'Zusammenführung bestätigen' }).click();
   await expect(edit).toBeHidden();
   await expect(updated).toHaveCount(0);
   await page.goto('/#/new-story');

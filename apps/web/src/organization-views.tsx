@@ -3,10 +3,12 @@ import type { FormEvent, ReactNode } from 'react';
 import { catalogFilter } from '@talera/domain';
 import { Ellipsis, Folder, SlidersHorizontal, X } from 'lucide-react';
 import { groupTags, normalized, OriginName, OriginTree } from './organization-tree.js';
-import type { Collection, Term } from '@talera/domain';
+import type { Collection, TagDetails, TagMatch, Term } from '@talera/domain';
 import { api, useRemote } from './library-api.js';
 import { ActiveFilters, ChoiceList, emptyFilter, Filters, SortControls, termChoices, useFilterOptions } from './organization-controls.js';
-import { libraryText as t, organizationText as o, strings } from './strings.js';
+import { libraryText as t, organizationText as o, strings, tagText as w } from './strings.js';
+
+import { TagMatchList, TagMergeForm, TagUsage } from './tag-management.js';
 
 function useMutation() {
   const [busy, setBusy] = useState(false);
@@ -26,7 +28,11 @@ function TermForm({ kind, term, terms, done, cancel, parent }: {
 }) {
   const [name, setName] = useState(term?.name ?? '');
   const [parentId, setParentId] = useState(term?.parentId ?? parent ?? '');
-  const [mergeId, setMergeId] = useState('');
+  const [synonyms, setSynonyms] = useState(term?.synonyms?.join('\n') ?? '');
+  const input = { kind, name: name.trim(), parentId: parentId || null };
+  const checking = useRemote<{ existing: { preferredName: string } | null; alternatives: TagMatch[] }>(
+    kind === 'tag' && !term && input.name ? '/taxonomy/tags/check' : null, JSON.stringify(input));
+  const pendingCheck = kind === 'tag' && !term && !!input.name && !checking.data;
   const action = useMutation();
   const parentKind = kind === 'origin' ? 'origin' : 'group';
   const childIds = new Set(term ? [term.id] : []);
@@ -39,13 +45,16 @@ function TermForm({ kind, term, terms, done, cancel, parent }: {
   const path = '/taxonomy' + (term ? '/' + term.id : '');
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (pendingCheck || checking.data?.existing) return;
     void action.run(async () => {
-      await api(path, term ? 'PUT' : 'POST', { kind, name, parentId: parentId || null, ...(term ? { revision: term.revision } : {}) });
+      await api(path, term ? 'PUT' : 'POST', { ...input, ...(term ? { revision: term.revision } : {}),
+        ...(kind === 'tag' ? { synonyms: synonyms.split('\n').map(name => name.trim()).filter(Boolean) } : {}) });
       done();
     });
   }
   return <form className="organization-form" onSubmit={submit}>
     <fieldset disabled={action.busy}>
+      {kind === 'tag' && !term && <p className="metadata">{w.newValue}</p>}
       <label>{o.name}<input value={name} maxLength={300} required onChange={event => setName(event.target.value)} /></label>
       {(kind === 'origin' || kind === 'tag') && <label>{kind === 'origin' ? o.parent : o.group}
         <select value={parentId} onChange={event => setParentId(event.target.value)}>
@@ -54,8 +63,18 @@ function TermForm({ kind, term, terms, done, cancel, parent }: {
             <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
       </label>}
+      {kind === 'tag' && <label>{w.synonyms}
+        <textarea value={synonyms} rows={3} onChange={event => setSynonyms(event.target.value)} />
+      </label>}
+      {checking.error && <p role="alert">{checking.error} <button type="button" onClick={checking.reload}>{strings.retry}</button></p>}
+      {checking.data?.existing && <p role="status">{w.reuse(checking.data.existing.preferredName)}</p>}
+      {!!checking.data?.alternatives.length && <div>
+        <p>{w.alternatives}</p><TagMatchList matches={checking.data.alternatives} />
+      </div>}
       <div className="actions">
-        <button className="primary">{term ? t.save : o.add}</button>
+        <button className="primary" disabled={pendingCheck || !!checking.data?.existing}>
+          {term ? t.save : checking.data?.alternatives.length ? w.distinct : o.add}
+        </button>
         <button type="button" className="quiet" onClick={cancel}>{t.cancel}</button>
         {term && !term.standardKey && <button type="button" className="quiet destructive" onClick={() => {
           if (confirm(o.confirmTerm(term.name))) void action.run(async () => {
@@ -64,20 +83,7 @@ function TermForm({ kind, term, terms, done, cancel, parent }: {
           });
         }}>{o.delete}</button>}
       </div>
-      {term?.kind === 'tag' && <div className="merge-form">
-        <label>{o.destination}<select value={mergeId} onChange={event => setMergeId(event.target.value)}>
-          <option value="">—</option>
-          {termChoices(terms, 'tag').filter(option => option.id !== term.id).map(option =>
-            <option key={option.id} value={option.id}>{option.label}</option>)}
-        </select></label>
-        <button type="button" disabled={!mergeId} onClick={() => {
-          const target = terms.find(item => item.id === mergeId);
-          if (target && confirm(o.confirmMerge(term.name, target.name))) void action.run(async () => {
-            await api(path + '/merge', 'POST', { into: target.id, revision: term.revision, targetRevision: target.revision });
-            done();
-          });
-        }}>{o.merge}</button>
-      </div>}
+      {term?.kind === 'tag' && <TagMergeForm term={term} terms={terms} run={action.run} done={done} />}
     </fieldset>
     {action.error && <p role="alert">{action.error}</p>}
   </form>;
@@ -109,6 +115,13 @@ const taxonomyNames = { tag: o.tags, group: o.groups, origin: o.origins, culture
 export function TaxonomyView({ kind }: { kind: Term['kind'] }) {
   const result = useRemote<Term[]>('/taxonomy');
   const [query, setQuery] = useState('');
+  const [groupId, setGroupId] = useState('');
+  const [usage, setUsage] = useState('all');
+  const [sort, setSort] = useState('alphabet');
+  const tags = useRemote<TagDetails[]>(kind === 'tag' ? '/taxonomy/tags' : null);
+  const hits = useRemote<TagMatch[]>(kind === 'tag' && query.trim() ? '/taxonomy/tags/search' : null,
+    JSON.stringify({ q: query.trim() }));
+  const overlaps = useRemote<{ id: string }[]>(kind === 'tag' && usage === 'overlaps' ? '/taxonomy/tags/overlaps' : null);
   const [form, setForm] = useState<{ term?: Term; parent?: string }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -126,10 +139,19 @@ export function TaxonomyView({ kind }: { kind: Term['kind'] }) {
   }, [result.data]);
   const terms = result.data ?? [];
   const matches = (text: string) => normalized(text).includes(normalized(query.trim()));
+  const tagById = new Map(tags.data?.map(tag => [tag.id, tag]));
+  const hitById = new Map(hits.data?.map(hit => [hit.id, hit]));
+  const overlapping = new Set(overlaps.data?.map(hit => hit.id));
   const title = form?.term ? o.editTerm : form?.parent ? o.addChild : o.addTerm[kind];
   function row(term: Term) {
     return <>
-      <span>{kind === 'origin' ? <OriginName term={term} /> : term.name}</span>
+      <div>
+        <span>{kind === 'origin' ? <OriginName term={term} /> : term.name}</span>
+        {query.trim() && hitById.has(term.id) && <small className="metadata tag-match">
+          {w.match[hitById.get(term.id)!.match]} · {hitById.get(term.id)!.matchedName}
+        </small>}
+        {kind === 'tag' && tagById.has(term.id) && <TagUsage tag={tagById.get(term.id)!} />}
+      </div>
       <RowActions name={term.name}>
         <button type="button" className="quiet" onClick={() => setForm({ term })}>{t.edit}</button>
         {kind === 'origin' && <button type="button" className="quiet" onClick={() => setForm({ parent: term.id })}>{o.addChild}</button>}
@@ -141,8 +163,27 @@ export function TaxonomyView({ kind }: { kind: Term['kind'] }) {
       <li key={term.id} className="management-row">{row(term)}</li>)}</ul>;
   }
   const groups = kind === 'tag' ? groupTags(terms).flatMap(group => {
-    const tags = matches(group.label) ? group.tags : group.tags.filter(tag => matches(tag.name));
-    return tags.length ? [{ ...group, tags }] : [];
+    if (groupId && groupId !== group.id) return [];
+    const items = group.tags.filter(tag => {
+      if (query.trim() && !matches(group.label) && !hitById.has(tag.id)) return false;
+      const used = tagById.get(tag.id)?.usageCount ?? 0;
+      switch (usage) {
+        case 'unused': return used === 0;
+        case 'once': return used === 1;
+        case 'multiple': return used > 1;
+        case 'overlaps': return overlapping.has(tag.id);
+        default: return true;
+      }
+    });
+    items.sort((left, right) => {
+      const a = tagById.get(left.id);
+      const b = tagById.get(right.id);
+      const order = sort === 'usage' ? (b?.usageCount ?? 0) - (a?.usageCount ?? 0)
+        : sort === 'created' ? (b?.createdAt ?? '').localeCompare(a?.createdAt ?? '')
+        : sort === 'updated' ? (b?.updatedAt ?? '').localeCompare(a?.updatedAt ?? '') : 0;
+      return order || left.name.localeCompare(right.name, 'de');
+    });
+    return items.length || groupId && group.id === groupId ? [{ ...group, tags: items }] : [];
   }) : [];
   const visible = terms.filter(term => term.kind === kind && matches(term.name));
   return <>
@@ -152,10 +193,27 @@ export function TaxonomyView({ kind }: { kind: Term['kind'] }) {
       <a href="#/taxonomy/tag" aria-current={kind === 'tag' ? 'page' : undefined}>{o.tags}</a>
       <a href="#/taxonomy/group" aria-current={kind === 'group' ? 'page' : undefined}>{o.groups}</a>
     </nav>}
+    {kind === 'tag' && <p className="metadata">{w.principle}</p>}
     {result.error ? <p role="alert">{result.error} <button onClick={result.reload}>{strings.retry}</button></p>
       : !result.data ? <p role="status">{strings.loading}</p> : <div className="taxonomy-content">
         <input ref={search} type="search" aria-label={o.termSearch(taxonomyNames[kind])}
           placeholder={o.termSearch(taxonomyNames[kind])} value={query} onChange={event => setQuery(event.target.value)} />
+        {kind === 'tag' && <div className="tag-filters">
+          <label>{o.group}<select value={groupId} onChange={event => setGroupId(event.target.value)}>
+            <option value="">{w.all}</option>
+            {groupTags(terms).map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+          </select></label>
+          <label>{w.usage}<select value={usage} onChange={event => setUsage(event.target.value)}>
+            {(['all', 'unused', 'once', 'multiple', 'overlaps'] as const).map(value =>
+              <option key={value} value={value}>{w[value]}</option>)}
+          </select></label>
+          <label>{o.order}<select value={sort} onChange={event => setSort(event.target.value)}>
+            <option value="alphabet">{w.alphabet}</option><option value="usage">{w.usage}</option>
+            <option value="created">{o.sort.created}</option><option value="updated">{o.sort.updated}</option>
+          </select></label>
+        </div>}
+        {kind === 'tag' && (tags.error || hits.error || overlaps.error) &&
+          <p role="alert">{tags.error ?? hits.error ?? overlaps.error}</p>}
         {kind === 'origin' ? <OriginTree terms={terms} query={query} openDepth={2} render={row} />
           : kind === 'tag' && groups.length ? groups.map(group => <details key={group.id + query.trim()} className="taxonomy-group" open>
             <summary>{group.label}<span className="filter-number">{group.tags.length}</span></summary>
@@ -172,6 +230,9 @@ export function TaxonomyView({ kind }: { kind: Term['kind'] }) {
           dialog.current?.close();
           restoreSearch.current = true;
           result.reload();
+          tags.reload();
+          hits.reload();
+          overlaps.reload();
         }} />
       </>}
     </dialog>

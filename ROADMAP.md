@@ -8,6 +8,7 @@
    - **3.2 Navigation und Schnellfilter:** Kompakte Hauptnavigation mit Verwaltung und Schnellfilter im Bibliothekskatalog. [Umsetzung und lokale Abnahme](docs/phase-3.2.md)
 4. **Posteingang und Import:** Foto- und PDF-Aufnahme, Entwürfe, Duplikatvorschläge und transaktionale Übernahme. Gemeinsame Schemas und Dienste bereiten MCP vor. Der spätere MCP-Adapter umfasst Protokoll, Authentifizierung und Scopes. [Umsetzung und lokale Abnahme](docs/phase-4.md).
 5. **MCP und externe KI:** Streamable HTTP, OAuth, Katalog- und Importwerkzeuge, Integrationsverwaltung und private Originaldateien. [Umsetzung und Abnahme](docs/phase-5.md).
+   - **5.1 Konsistente Katalogisierung:** Synonyme, sprachliche Treffer, Nutzungsanalyse, bestätigte Zusammenführung und „Märchenart“. [Umsetzung und lokale Abnahme](docs/phase-5.1.md)
 6. **PWA und Offline:** responsive UI, Installierbarkeit, Lesedownloads, Aktualisierung und Löschung. Abnahme: Offline-Test im Browser, Logout löscht lokale Daten.
 7. **Release:** Sicherheitsprüfung, Accessibility, Backup/Restore, Traefik-Beispiel, Betriebsdoku, End-to-End-Tests. Keine Freigabe ohne nachgewiesenen Restore und Kernworkflow.
 
